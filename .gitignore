@@ -4,3 +4,4 @@ dist/
 .wrangler/
 .superpowers/
 .DS_Store
+node_modules/.cache/
