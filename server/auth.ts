@@ -12,7 +12,7 @@ export type Ctx = { user: User; isAdmin: boolean; now: number; startParam?: stri
 
 const enc = new TextEncoder();
 
-async function hmac(key: BufferSource, data: string): Promise<Uint8Array> {
+async function hmac(key: BufferSource, data: string): Promise<Uint8Array<ArrayBuffer>> {
   const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(data)));
 }
