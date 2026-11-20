@@ -32,7 +32,7 @@ export function toPublicProduct(row: ProductRow): Product {
   return p;
 }
 
-const toCard = (p: ProductRow, topIds: Set<string>): ProductCard => ({
+export const toCard = (p: ProductRow, topIds: Set<string>): ProductCard => ({
   id: p.id,
   title: p.title,
   coverUrl: p.coverUrl,
@@ -43,7 +43,7 @@ const toCard = (p: ProductRow, topIds: Set<string>): ProductCard => ({
   badge: topIds.has(p.id) ? 'top' : p.authorId === null ? 'own' : null,
 });
 
-const topIdsOf = (promos: Promotion[]) => new Set(promos.filter((x) => x.type === 'top').map((x) => x.productId));
+export const topIdsOf = (promos: Promotion[]) => new Set(promos.filter((x) => x.type === 'top').map((x) => x.productId));
 
 const byNewest = (a: ProductRow, b: ProductRow) => b.createdAt - a.createdAt || a.id.localeCompare(b.id);
 

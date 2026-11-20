@@ -1,4 +1,4 @@
-import type { Collection, EventType, Payment, Promotion, Section, User } from '../shared/types';
+import type { Collection, EventType, Payment, Promotion, Report, Section, User } from '../shared/types';
 import { matchesFilter } from './catalog-filter';
 import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type Repo } from './repo';
 import { isVisible } from './visibility';
@@ -11,7 +11,8 @@ export class MemoryRepo implements Repo {
   private sections: Section[] = [];
   private collections: Collection[] = [];
   private promotions: Promotion[] = [];
-  private favorites = new Set<string>();
+  private favorites = new Set<string>(); // `${userId}:${productId}`, порядок вставки = порядок добавления
+  private reports: Report[] = [];
   private payments: Payment[] = [];
   private eventLog: { productId: string; userId: number; type: EventType; at: number }[] = [];
 
@@ -82,6 +83,45 @@ export class MemoryRepo implements Repo {
 
   async isFavorite(userId: number, productId: string): Promise<boolean> {
     return this.favorites.has(`${userId}:${productId}`);
+  }
+
+  async setFavorite(userId: number, productId: string, on: boolean): Promise<void> {
+    const key = `${userId}:${productId}`;
+    if (on) this.favorites.add(key);
+    else this.favorites.delete(key);
+  }
+
+  async listFavorites(userId: number, now: number): Promise<ProductRow[]> {
+    const prefix = `${userId}:`;
+    const ids = [...this.favorites].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)).reverse();
+    const out: ProductRow[] = [];
+    for (const id of ids) {
+      const p = this.products.get(id);
+      if (p && isVisible(p, p.authorId === null ? null : (this.authors.get(p.authorId) ?? null), now)) out.push({ ...p });
+    }
+    return out;
+  }
+
+  async favoritersOf(productId: string): Promise<number[]> {
+    const suffix = `:${productId}`;
+    return [...this.favorites].filter((k) => k.endsWith(suffix)).map((k) => Number(k.slice(0, -suffix.length)));
+  }
+
+  async addReport(r: { productId: string; userId: number; reason: string; at: number }): Promise<Report> {
+    const rep: Report = {
+      id: crypto.randomUUID(), productId: r.productId, userId: r.userId, reason: r.reason, status: 'open', createdAt: r.at,
+    };
+    this.reports.push(rep);
+    return { ...rep };
+  }
+
+  async listReports(status: Report['status']): Promise<Report[]> {
+    return this.reports.filter((r) => r.status === status).map((r) => ({ ...r })).reverse();
+  }
+
+  async setReportStatus(id: string, status: Report['status']): Promise<void> {
+    const r = this.reports.find((x) => x.id === id);
+    if (r) r.status = status;
   }
 
   async paidPurchase(userId: number, productId: string): Promise<Payment | null> {

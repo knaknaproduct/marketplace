@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Collection, EventType, Format, Payment, Product, Promotion, Section, User } from '../shared/types';
+import type { Collection, EventType, Format, Payment, Product, Promotion, Report, Section, User } from '../shared/types';
 import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type Repo } from './repo';
 
 type UserDbRow = {
@@ -104,6 +104,26 @@ const toProductRow = (r: ProductDbRow): ProductRow => ({
   status: r.status,
   fileIds: r.file_ids,
   discountPending: r.discount_pending,
+  createdAt: r.created_at,
+});
+
+type ReportDbRow = {
+  id: string;
+  product_id: string;
+  user_id: number;
+  reason: string;
+  status: Report['status'];
+  created_at: number;
+};
+
+const REPORT_COLS = 'id, product_id, user_id, reason, status, created_at';
+
+const toReport = (r: ReportDbRow): Report => ({
+  id: r.id,
+  productId: r.product_id,
+  userId: r.user_id,
+  reason: r.reason,
+  status: r.status,
   createdAt: r.created_at,
 });
 
@@ -220,6 +240,63 @@ export class SupabaseRepo implements Repo {
       await this.db.from('favorites').select('product_id').eq('user_id', userId).eq('product_id', productId).maybeSingle(),
     );
     return r !== null;
+  }
+
+  async setFavorite(userId: number, productId: string, on: boolean): Promise<void> {
+    if (on) {
+      check(
+        await this.db
+          .from('favorites')
+          .upsert({ user_id: userId, product_id: productId }, { onConflict: 'user_id,product_id', ignoreDuplicates: true }),
+      );
+    } else {
+      check(await this.db.from('favorites').delete().eq('user_id', userId).eq('product_id', productId));
+    }
+  }
+
+  async listFavorites(userId: number, now: number): Promise<ProductRow[]> {
+    const favs = check(
+      await this.db
+        .from('favorites')
+        .select('product_id')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(MAX_CATALOG_ROWS),
+    ) as { product_id: string }[];
+    if (favs.length === 0) return [];
+    // Видимость — только через visible_products: пересекаем избранное с ней.
+    const rows = check(
+      await this.db.rpc('visible_products', { p_now: now }).in('id', favs.map((f) => f.product_id)),
+    ) as ProductDbRow[];
+    const byId = new Map(rows.map((r) => [r.id, toProductRow(r)]));
+    return favs.map((f) => byId.get(f.product_id)).filter((p): p is ProductRow => !!p);
+  }
+
+  async favoritersOf(productId: string): Promise<number[]> {
+    const rows = check(await this.db.from('favorites').select('user_id').eq('product_id', productId)) as { user_id: number }[];
+    return rows.map((r) => r.user_id);
+  }
+
+  async addReport(r: { productId: string; userId: number; reason: string; at: number }): Promise<Report> {
+    const row = check(
+      await this.db
+        .from('reports')
+        .insert({ product_id: r.productId, user_id: r.userId, reason: r.reason, created_at: r.at })
+        .select(REPORT_COLS)
+        .single(),
+    ) as ReportDbRow;
+    return toReport(row);
+  }
+
+  async listReports(status: Report['status']): Promise<Report[]> {
+    const rows = check(
+      await this.db.from('reports').select(REPORT_COLS).eq('status', status).order('created_at', { ascending: false }),
+    ) as ReportDbRow[];
+    return rows.map(toReport);
+  }
+
+  async setReportStatus(id: string, status: Report['status']): Promise<void> {
+    check(await this.db.from('reports').update({ status }).eq('id', id));
   }
 
   async paidPurchase(userId: number, productId: string): Promise<Payment | null> {

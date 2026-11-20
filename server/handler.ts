@@ -1,6 +1,7 @@
 import { verifyInitData, type Ctx } from './auth';
 import type { Deps } from './deps';
-import { HttpError, json, routeOf } from './http';
+import { body, HttpError, json, routeOf } from './http';
+import { addEvent, addReport, favorites, setFavorite } from './routes/engagement';
 import { home, productPage, products } from './routes/catalog';
 import { me, sourceOf } from './routes/me';
 
@@ -37,6 +38,14 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
       if (req.method === 'GET' && path === 'home') return await home(ctx, deps);
       if (req.method === 'GET' && path === 'products') return await products(ctx, deps, new URL(req.url).searchParams);
       if (req.method === 'GET' && route[0] === 'products' && route.length === 2) return await productPage(ctx, deps, route[1]);
+      if (route[0] === 'favorites') {
+        if (req.method === 'GET' && route.length === 1) return await favorites(ctx, deps);
+        if ((req.method === 'PUT' || req.method === 'DELETE') && route.length === 2) {
+          return await setFavorite(ctx, deps, route[1], req.method === 'PUT');
+        }
+      }
+      if (req.method === 'POST' && path === 'events') return await addEvent(ctx, deps, await body(req));
+      if (req.method === 'POST' && path === 'reports') return await addReport(ctx, deps, await body(req));
       throw new HttpError(404, 'Не найдено');
     } catch (e) {
       if (e instanceof HttpError) return json(e.status, { error: e.message });

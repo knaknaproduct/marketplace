@@ -1,4 +1,4 @@
-import type { AuthorProfile, Collection, EventType, Format, Payment, Product, Promotion, Section, User } from '../shared/types';
+import type { AuthorProfile, Collection, EventType, Format, Payment, Product, Promotion, Report, Section, User } from '../shared/types';
 
 /** Серверная строка автора: добавляет служебные курсоры напоминаний. */
 export type AuthorRow = AuthorProfile & { remindedFor: number | null; expiredNotifiedFor: number | null };
@@ -33,6 +33,16 @@ export interface Repo {
   activePromotions(now: number): Promise<Promotion[]>;
   addEvent(productId: string, userId: number, type: EventType, at: number): Promise<void>;
   isFavorite(userId: number, productId: string): Promise<boolean>;
+  /** Идемпотентно: повторное включение не меняет позицию в списке, выключение несуществующего — no-op. */
+  setFavorite(userId: number, productId: string, on: boolean): Promise<void>;
+  /** Видимые товары из избранного пользователя, недавно добавленные — первыми. */
+  listFavorites(userId: number, now: number): Promise<ProductRow[]>;
+  /** Кто добавил товар в избранное (для уведомлений о скидке). */
+  favoritersOf(productId: string): Promise<number[]>;
+  addReport(r: { productId: string; userId: number; reason: string; at: number }): Promise<Report>;
+  /** Жалобы с данным статусом, новые первыми. */
+  listReports(status: Report['status']): Promise<Report[]>;
+  setReportStatus(id: string, status: Report['status']): Promise<void>;
   /** Оплаченная покупка товара (kind='purchase', refId=productId, status='paid'). */
   paidPurchase(userId: number, productId: string): Promise<Payment | null>;
 }
