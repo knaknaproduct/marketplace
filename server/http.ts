@@ -34,9 +34,7 @@ export async function body(req: Request): Promise<Record<string, unknown>> {
   throw bad('Ожидается JSON-объект');
 }
 
-/** Маршрут: из пути /api/... или из ?path=... */
+/** Маршрут из пути /api/... */
 export function routeOf(req: Request): string[] {
-  const url = new URL(req.url);
-  const p = url.searchParams.get('path') ?? url.pathname.replace(/^\/api\/?/, '');
-  return p.split('/').filter(Boolean);
+  return new URL(req.url).pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
 }

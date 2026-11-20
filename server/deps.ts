@@ -13,3 +13,13 @@ export type Deps = {
   botWebhookSecret: string;
   cronSecret?: string;
 };
+
+/** "1, 2" -> [1, 2]; пустые, нечисловые и неположительные/нецелые значения отбрасываются. */
+export function parseAdminIds(raw: string | undefined): number[] {
+  return (raw ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => /^\d+$/.test(s))
+    .map(Number)
+    .filter((n) => Number.isSafeInteger(n) && n > 0);
+}

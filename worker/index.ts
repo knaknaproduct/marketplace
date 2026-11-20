@@ -1,6 +1,6 @@
 import type { Fetcher } from '@cloudflare/workers-types';
 import type { Bot } from '../server/bot';
-import type { Deps } from '../server/deps';
+import { parseAdminIds, type Deps } from '../server/deps';
 import { makeHandler } from '../server/handler';
 import { MemoryRepo } from '../server/repo.memory';
 
@@ -27,7 +27,7 @@ function getHandler(env: Env) {
       bot: {} as Bot,
       botToken: env.BOT_TOKEN,
       now: () => Math.floor(Date.now() / 1000),
-      adminIds: env.ADMIN_IDS.split(',').map((s) => Number(s.trim())).filter(Number.isFinite),
+      adminIds: parseAdminIds(env.ADMIN_IDS),
       prodamus: { shopUrl: env.PRODAMUS_SHOP_URL, secret: env.PRODAMUS_SECRET },
       appLink: env.APP_LINK,
       botWebhookSecret: env.BOT_WEBHOOK_SECRET,
