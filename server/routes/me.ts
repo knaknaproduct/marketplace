@@ -1,7 +1,8 @@
 import type { Ctx } from '../auth';
 import type { Deps } from '../deps';
 import { json, UUID } from '../http';
-import type { Me } from '../../shared/types';
+import type { AuthorProfile, Me } from '../../shared/types';
+import type { AuthorRow } from '../repo';
 
 const SOURCE = /^r_([a-z0-9_]{2,32})$/;
 
@@ -17,16 +18,19 @@ export function startProductOf(startParam?: string): string | null {
   return UUID.test(id) ? id : null;
 }
 
+/** Серверная строка автора → профиль без служебных курсоров. */
+export const toAuthorProfile = (row: AuthorRow): AuthorProfile => ({
+  userId: row.userId,
+  displayName: row.displayName,
+  avatarUrl: row.avatarUrl,
+  contactUrl: row.contactUrl,
+  trialUntil: row.trialUntil,
+  paidUntil: row.paidUntil,
+});
+
 export async function me(ctx: Ctx, deps: Deps): Promise<Response> {
   const row = await deps.repo.getAuthor(ctx.user.id);
-  const author = row && {
-    userId: row.userId,
-    displayName: row.displayName,
-    avatarUrl: row.avatarUrl,
-    contactUrl: row.contactUrl,
-    trialUntil: row.trialUntil,
-    paidUntil: row.paidUntil,
-  };
+  const author = row && toAuthorProfile(row);
   const body: Me = {
     id: ctx.user.id,
     name: ctx.user.name,

@@ -1,4 +1,4 @@
-import type { AuthorProfile, Collection, EventType, Format, Payment, Product, Promotion, Report, Section, User } from '../shared/types';
+import type { AuthorProfile, Collection, EventType, Format, Payment, Product, PromoLink, Promotion, Report, Section, User } from '../shared/types';
 
 /** Серверная строка автора: добавляет служебные курсоры напоминаний. */
 export type AuthorRow = AuthorProfile & { remindedFor: number | null; expiredNotifiedFor: number | null };
@@ -14,6 +14,10 @@ export type ProductFilter = { sectionId?: string; q?: string; format?: Format; m
  * При превышении побеждают самые новые товары; при росте каталога перенести сортировку и пейджинг в SQL.
  */
 export const MAX_CATALOG_ROWS = 1000;
+
+/** Статистика одного товара за период. */
+export type ProductStats = { productId: string; views: number; buyClicks: number; favorites: number; shares: number };
+
 
 export interface Repo {
   /** Создаёт пользователя или обновляет name/username; существующему `source` не меняет. */
@@ -45,4 +49,20 @@ export interface Repo {
   setReportStatus(id: string, status: Report['status']): Promise<void>;
   /** Оплаченная покупка товара (kind='purchase', refId=productId, status='paid'). */
   paidPurchase(userId: number, productId: string): Promise<Payment | null>;
+
+  // --- Кабинет автора ---
+  getPromoLink(code: string): Promise<PromoLink | null>;
+  createProduct(row: ProductRow): Promise<ProductRow>;
+  /** Меняет товар, только если он принадлежит authorId (null — товар владельца); иначе null. */
+  updateProduct(authorId: number | null, id: string, patch: Partial<ProductRow>): Promise<ProductRow | null>;
+  /** true, если товар был его и удалён. Каскадом уходят избранное, события и жалобы. */
+  deleteProduct(authorId: number | null, id: string): Promise<boolean>;
+  /** Все товары автора во всех статусах, новые первыми. */
+  listAuthorProducts(authorId: number): Promise<ProductRow[]>;
+  /** Есть ли у товара строки promotions (FK restrict не даёт его удалить). */
+  hasPromotions(productId: string): Promise<boolean>;
+  /** Событий с at >= since по каждому товару автора (нули включены). */
+  stats(authorId: number, since: number): Promise<ProductStats[]>;
+  putImage(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  getImage(path: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
 }

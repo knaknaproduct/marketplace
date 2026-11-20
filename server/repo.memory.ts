@@ -1,6 +1,6 @@
-import type { Collection, EventType, Payment, Promotion, Report, Section, User } from '../shared/types';
+import type { Collection, EventType, Payment, PromoLink, Promotion, Report, Section, User } from '../shared/types';
 import { matchesFilter } from './catalog-filter';
-import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type Repo } from './repo';
+import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type ProductStats, type Repo } from './repo';
 import { isVisible } from './visibility';
 
 /** Репозиторий в памяти для `npm run dev` и тестов. */
@@ -14,6 +14,8 @@ export class MemoryRepo implements Repo {
   private favorites = new Set<string>(); // `${userId}:${productId}`, порядок вставки = порядок добавления
   private reports: Report[] = [];
   private payments: Payment[] = [];
+  private promoLinks = new Map<string, PromoLink>();
+  private images = new Map<string, { bytes: Uint8Array; contentType: string }>();
   private eventLog: { productId: string; userId: number; type: EventType; at: number }[] = [];
 
   constructor(
@@ -131,6 +133,62 @@ export class MemoryRepo implements Repo {
     return p ? { ...p } : null;
   }
 
+  async getPromoLink(code: string): Promise<PromoLink | null> {
+    const l = this.promoLinks.get(code);
+    return l ? { ...l } : null;
+  }
+
+  async createProduct(row: ProductRow): Promise<ProductRow> {
+    this.products.set(row.id, { ...row, previewUrls: [...row.previewUrls], fileIds: [...row.fileIds] });
+    return { ...row };
+  }
+
+  async updateProduct(authorId: number | null, id: string, patch: Partial<ProductRow>): Promise<ProductRow | null> {
+    const cur = this.products.get(id);
+    if (!cur || cur.authorId !== authorId) return null;
+    const next = { ...cur, ...patch };
+    this.products.set(id, next);
+    return { ...next };
+  }
+
+  async deleteProduct(authorId: number | null, id: string): Promise<boolean> {
+    const cur = this.products.get(id);
+    if (!cur || cur.authorId !== authorId) return false;
+    this.products.delete(id);
+    for (const k of [...this.favorites]) if (k.endsWith(`:${id}`)) this.favorites.delete(k);
+    this.eventLog = this.eventLog.filter((e) => e.productId !== id);
+    this.reports = this.reports.filter((r) => r.productId !== id);
+    return true;
+  }
+
+  async listAuthorProducts(authorId: number): Promise<ProductRow[]> {
+    return [...this.products.values()]
+      .filter((p) => p.authorId === authorId)
+      .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+      .map((p) => ({ ...p }));
+  }
+
+  async hasPromotions(productId: string): Promise<boolean> {
+    return this.promotions.some((x) => x.productId === productId);
+  }
+
+  async stats(authorId: number, since: number): Promise<ProductStats[]> {
+    return (await this.listAuthorProducts(authorId)).map((p) => {
+      const ev = this.eventLog.filter((e) => e.productId === p.id && e.at >= since);
+      const n = (t: EventType) => ev.filter((e) => e.type === t).length;
+      return { productId: p.id, views: n('view'), buyClicks: n('buy_click'), favorites: n('favorite'), shares: n('share') };
+    });
+  }
+
+  async putImage(path: string, bytes: Uint8Array, contentType: string): Promise<void> {
+    this.images.set(path, { bytes: new Uint8Array(bytes), contentType });
+  }
+
+  async getImage(path: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+    const i = this.images.get(path);
+    return i ? { bytes: new Uint8Array(i.bytes), contentType: i.contentType } : null;
+  }
+
   // --- Только для тестов и dev: прямое наполнение состояния (нет в интерфейсе Repo). ---
 
   seed(d: {
@@ -139,6 +197,7 @@ export class MemoryRepo implements Repo {
     collections?: Collection[];
     promotions?: Promotion[];
     payments?: Payment[];
+    promoLinks?: PromoLink[];
     favorites?: { userId: number; productId: string }[];
   }): void {
     for (const p of d.products ?? []) this.products.set(p.id, { ...p });
@@ -146,6 +205,7 @@ export class MemoryRepo implements Repo {
     this.collections.push(...(d.collections ?? []));
     this.promotions.push(...(d.promotions ?? []));
     this.payments.push(...(d.payments ?? []));
+    for (const l of d.promoLinks ?? []) this.promoLinks.set(l.code, { ...l });
     for (const f of d.favorites ?? []) this.favorites.add(`${f.userId}:${f.productId}`);
   }
 

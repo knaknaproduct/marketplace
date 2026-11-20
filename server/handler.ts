@@ -3,6 +3,7 @@ import type { Deps } from './deps';
 import { body, HttpError, json, routeOf } from './http';
 import { addEvent, addReport, favorites, setFavorite } from './routes/engagement';
 import { home, productPage, products } from './routes/catalog';
+import { authorRoute, serveImage } from './routes/author';
 import { me, sourceOf } from './routes/me';
 
 /** Пути, не требующие x-init-data. */
@@ -31,6 +32,7 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
       const route = routeOf(req);
       const path = route.join('/');
       if (req.method === 'GET' && path === 'health') return json(200, { ok: true });
+      if (req.method === 'GET' && route[0] === 'img') return await serveImage(deps, route.slice(1).join('/'));
       if (PUBLIC.some((re) => re.test(path))) throw new HttpError(404, 'Не найдено');
 
       const ctx = await authenticate(req, deps);
@@ -44,6 +46,7 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
           return await setFavorite(ctx, deps, route[1], req.method === 'PUT');
         }
       }
+      if (route[0] === 'author') return await authorRoute(ctx, deps, req, route);
       if (req.method === 'POST' && path === 'events') return await addEvent(ctx, deps, await body(req));
       if (req.method === 'POST' && path === 'reports') return await addReport(ctx, deps, await body(req));
       throw new HttpError(404, 'Не найдено');

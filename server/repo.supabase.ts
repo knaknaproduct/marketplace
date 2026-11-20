@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Collection, EventType, Format, Payment, Product, Promotion, Report, Section, User } from '../shared/types';
-import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type Repo } from './repo';
+import type { Collection, EventType, Format, Payment, Product, PromoLink, Promotion, Report, Section, User } from '../shared/types';
+import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type ProductStats, type Repo } from './repo';
 
 type UserDbRow = {
   id: number;
@@ -106,6 +106,24 @@ const toProductRow = (r: ProductDbRow): ProductRow => ({
   discountPending: r.discount_pending,
   createdAt: r.created_at,
 });
+
+const fromProductRow = (p: Partial<ProductRow>): Partial<ProductDbRow> => {
+  const m: Partial<Record<keyof ProductRow, [keyof ProductDbRow, unknown]>> = {
+    authorId: ['author_id', p.authorId], sectionId: ['section_id', p.sectionId], title: ['title', p.title],
+    summary: ['summary', p.summary], description: ['description', p.description], coverUrl: ['cover_url', p.coverUrl],
+    previewUrls: ['preview_urls', p.previewUrls], price: ['price', p.price], oldPrice: ['old_price', p.oldPrice],
+    format: ['format', p.format], kind: ['kind', p.kind], buyUrl: ['buy_url', p.buyUrl], status: ['status', p.status],
+    fileIds: ['file_ids', p.fileIds], discountPending: ['discount_pending', p.discountPending], createdAt: ['created_at', p.createdAt],
+  };
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(p) as (keyof ProductRow)[]) {
+    if (p[k] !== undefined && m[k]) out[m[k]![0]] = m[k]![1];
+  }
+  if (p.id !== undefined) out.id = p.id;
+  return out as Partial<ProductDbRow>;
+};
+
+const IMAGE_BUCKET = 'images';
 
 type ReportDbRow = {
   id: string;
@@ -316,5 +334,70 @@ export class SupabaseRepo implements Repo {
           deliveredAt: r.delivered_at,
         }
       : null;
+  }
+
+  async getPromoLink(code: string): Promise<PromoLink | null> {
+    const r = check(
+      await this.db.from('promo_links').select('code, label, trial_days, created_at').eq('code', code).maybeSingle(),
+    ) as { code: string; label: string; trial_days: number; created_at: number } | null;
+    return r ? { code: r.code, label: r.label, trialDays: r.trial_days, createdAt: r.created_at } : null;
+  }
+
+  async createProduct(row: ProductRow): Promise<ProductRow> {
+    const r = check(await this.db.from('products').insert(fromProductRow(row)).select('*').single()) as ProductDbRow;
+    return toProductRow(r);
+  }
+
+  async updateProduct(authorId: number | null, id: string, patch: Partial<ProductRow>): Promise<ProductRow | null> {
+    const q = this.db.from('products').update(fromProductRow({ ...patch, id: undefined })).eq('id', id);
+    const r = check(
+      await (authorId === null ? q.is('author_id', null) : q.eq('author_id', authorId)).select('*').maybeSingle(),
+    ) as ProductDbRow | null;
+    return r ? toProductRow(r) : null;
+  }
+
+  async deleteProduct(authorId: number | null, id: string): Promise<boolean> {
+    const q = this.db.from('products').delete().eq('id', id);
+    const rows = check(await (authorId === null ? q.is('author_id', null) : q.eq('author_id', authorId)).select('id')) as { id: string }[];
+    return rows.length > 0;
+  }
+
+  async listAuthorProducts(authorId: number): Promise<ProductRow[]> {
+    const rows = check(
+      await this.db.from('products').select('*').eq('author_id', authorId).order('created_at', { ascending: false }).limit(MAX_CATALOG_ROWS),
+    ) as ProductDbRow[];
+    return rows.map(toProductRow);
+  }
+
+  async hasPromotions(productId: string): Promise<boolean> {
+    const rows = check(await this.db.from('promotions').select('id').eq('product_id', productId).limit(1)) as { id: string }[];
+    return rows.length > 0;
+  }
+
+  async stats(authorId: number, since: number): Promise<ProductStats[]> {
+    // Агрегация в SQL (0006_author_stats.sql), а не выборка всех событий в JS.
+    const rows = check(await this.db.rpc('author_stats', { p_author: authorId, p_since: since })) as {
+      product_id: string; views: number; buy_clicks: number; favorites: number; shares: number;
+    }[];
+    return rows.map((r) => ({
+      productId: r.product_id, views: Number(r.views), buyClicks: Number(r.buy_clicks),
+      favorites: Number(r.favorites), shares: Number(r.shares),
+    }));
+  }
+
+  async putImage(path: string, bytes: Uint8Array, contentType: string): Promise<void> {
+    const { error } = await this.db.storage.from(IMAGE_BUCKET).upload(path, bytes, { contentType, upsert: false });
+    if (error) throw new Error(error.message, { cause: error });
+  }
+
+  async getImage(path: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+    const { data, error } = await this.db.storage.from(IMAGE_BUCKET).download(path);
+    if (error) {
+      const e = error as { status?: number; statusCode?: string | number; message: string };
+      // Нет объекта: storage отвечает 404 (в старых версиях — 400 «Object not found»).
+      if (Number(e.statusCode ?? e.status) === 404 || /not found/i.test(e.message)) return null;
+      throw new Error(e.message, { cause: error });
+    }
+    return { bytes: new Uint8Array(await data.arrayBuffer()), contentType: data.type || 'application/octet-stream' };
   }
 }
