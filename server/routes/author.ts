@@ -10,6 +10,8 @@ const DAY = 86_400;
 const MAX_IMAGE = 2 * 1024 * 1024;
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const IMG_PATH = /^(admin|\d+)\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
+const PROMO_BLOCKS_DELETE = 'У товара есть продвижения — его можно снять с публикации';
+const CONTENT_TYPE: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 const notFound = () => new HttpError(404, 'Не найдено');
 
 const INPUT_KEYS: (keyof ProductInput)[] = [
@@ -86,7 +88,11 @@ export async function serveImage(deps: Deps, path: string): Promise<Response> {
   const img = await deps.repo.getImage(path);
   if (!img) throw notFound();
   return new Response(img.bytes as BodyInit, {
-    headers: { 'content-type': img.contentType, 'cache-control': 'public, max-age=31536000, immutable' },
+    headers: {
+      'content-type': CONTENT_TYPE[path.slice(path.lastIndexOf('.') + 1)],
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+    },
   });
 }
 
@@ -100,7 +106,7 @@ async function ownProduct(ctx: Ctx, deps: Deps, id: string): Promise<ProductRow>
 const sectionIds = async (deps: Deps) => new Set((await deps.repo.listSections()).map((s) => s.id));
 
 async function createProduct(ctx: Ctx, deps: Deps, req: Request): Promise<Response> {
-  const input = parseProductInput(await body(req), null, await sectionIds(deps));
+  const input = parseProductInput(await body(req), null, await sectionIds(deps), ctx.user.id);
   const row = await deps.repo.createProduct({
     ...input, id: crypto.randomUUID(), authorId: ctx.user.id, kind: 'external', createdAt: ctx.now, fileIds: [], discountPending: false,
   });
@@ -112,18 +118,32 @@ async function patchProduct(ctx: Ctx, deps: Deps, req: Request, id: string): Pro
   const raw = await body(req);
   if (cur.status === 'blocked' && raw.status !== undefined) throw bad('Товар заблокирован — статус менять нельзя');
   const base = Object.fromEntries(INPUT_KEYS.map((k) => [k, cur[k]])) as ProductInput;
-  const next = parseProductInput(raw, base, await sectionIds(deps));
-  const patch: Partial<ProductRow> = Object.fromEntries(INPUT_KEYS.map((k) => [k, next[k]]));
+  const next = parseProductInput(raw, base, await sectionIds(deps), ctx.user.id);
+  // Пишем только присланные ключи: остальное могло измениться после чтения снимка.
+  const patch: Partial<ProductRow> = Object.fromEntries(INPUT_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, next[k]]));
   if (next.price < cur.price && next.status === 'published') patch.discountPending = true;
   const row = await deps.repo.updateProduct(ctx.user.id, id, patch);
-  if (!row) throw notFound();
+  if (!row) {
+    // Защищённый апдейт не трогает заблокированные строки: различаем «заблокировали между чтением и записью» и «нет».
+    const now = await deps.repo.getProduct(id);
+    if (now && now.authorId === ctx.user.id && now.status === 'blocked') throw bad('Товар заблокирован — менять его нельзя');
+    throw notFound();
+  }
   return json(200, toPublicProduct(row));
 }
 
 async function deleteProduct(ctx: Ctx, deps: Deps, id: string): Promise<Response> {
   await ownProduct(ctx, deps, id);
-  if (await deps.repo.hasPromotions(id)) throw new HttpError(409, 'У товара есть продвижения — его можно снять с публикации');
-  if (!(await deps.repo.deleteProduct(ctx.user.id, id))) throw notFound();
+  if (await deps.repo.hasPromotions(id)) throw new HttpError(409, PROMO_BLOCKS_DELETE);
+  let deleted: boolean;
+  try {
+    deleted = await deps.repo.deleteProduct(ctx.user.id, id);
+  } catch (e) {
+    // Продвижение могло появиться после проверки: FK restrict (23503).
+    if ((e as { code?: string }).code === '23503') throw new HttpError(409, PROMO_BLOCKS_DELETE);
+    throw e;
+  }
+  if (!deleted) throw notFound();
   return json(204);
 }
 

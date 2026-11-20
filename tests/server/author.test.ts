@@ -179,15 +179,62 @@ describe('товары автора', () => {
     expect((await call('PATCH', `/author/products/${id(1)}`, 7, { status: 'published', buyUrl: 'https://t.me/x' })).status).toBe(200);
   });
 
-  test('заблокированный товар: PATCH status → 400, остальные поля правятся, статус не меняется', async () => {
+  test('заблокированный товар: любой PATCH → 400, ничего не меняется', async () => {
     const { call, makeAuthor, repo } = setup();
     await makeAuthor(7);
     repo.seed({ products: [prod({ id: id(1), authorId: 7, kind: 'external', status: 'blocked', buyUrl: 'https://t.me/x' })] });
-    expect((await call('PATCH', `/author/products/${id(1)}`, 7, { status: 'published' })).status).toBe(400);
-    expect((await call('PATCH', `/author/products/${id(1)}`, 7, { status: 'draft' })).status).toBe(400);
-    const r = await call('PATCH', `/author/products/${id(1)}`, 7, { title: 'Исправил заголовок' });
+    for (const b of [{ status: 'published' }, { status: 'draft' }, { title: 'Исправил заголовок' }]) {
+      expect((await call('PATCH', `/author/products/${id(1)}`, 7, b)).status).toBe(400);
+    }
+    expect(await repo.getProduct(id(1))).toMatchObject({ status: 'blocked', title: 'Товар' });
+  });
+
+  test('заблокировали между чтением и записью → 400, статус blocked не затёрт', async () => {
+    const { call, makeAuthor, repo } = setup();
+    await makeAuthor(7);
+    repo.seed({ products: [prod({ id: id(1), authorId: 7, kind: 'external', buyUrl: 'https://t.me/x' })] });
+    const orig = repo.updateProduct.bind(repo);
+    repo.updateProduct = async (aid, pid, patch) => {
+      await repo.seed({ products: [{ ...(await repo.getProduct(pid))!, status: 'blocked' }] }); // админ блокирует
+      return orig(aid, pid, patch);
+    };
+    const r = await call('PATCH', `/author/products/${id(1)}`, 7, { title: 'Новый заголовок' });
+    expect(r.status).toBe(400);
+    expect(await repo.getProduct(id(1))).toMatchObject({ status: 'blocked', title: 'Товар' });
+  });
+
+  test('PATCH пишет только присланные ключи: конкурентные правки других полей не затираются', async () => {
+    const { call, makeAuthor, repo } = setup();
+    await makeAuthor(7);
+    repo.seed({ products: [prod({ id: id(1), authorId: 7, kind: 'external', buyUrl: 'https://t.me/x', price: 500 })] });
+    const orig = repo.updateProduct.bind(repo);
+    let patchSeen: object = {};
+    repo.updateProduct = async (aid, pid, patch) => {
+      patchSeen = patch;
+      await orig(aid, pid, { description: 'правка из другого окна', price: 450 });
+      return orig(aid, pid, patch);
+    };
+    const r = await call('PATCH', `/author/products/${id(1)}`, 7, { title: 'Новый заголовок', kind: 'own' });
     expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ title: 'Исправил заголовок', status: 'blocked' });
+    expect(patchSeen).toEqual({ title: 'Новый заголовок' });
+    expect(await repo.getProduct(id(1))).toMatchObject({ title: 'Новый заголовок', description: 'правка из другого окна', price: 450, status: 'published' });
+  });
+
+  test('coverUrl/previewUrls только из своих загрузок (/api/img/<свой id>/)', async () => {
+    const { call, makeAuthor } = setup();
+    await makeAuthor(7);
+    const foreign = '/api/img/8/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png';
+    const adminImg = '/api/img/admin/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png';
+    for (const over of [{ coverUrl: foreign }, { coverUrl: adminImg }, { previewUrls: [COVER, foreign] }]) {
+      expect((await call('POST', '/author/products', 7, { ...valid, ...over })).status).toBe(400);
+    }
+  });
+
+  test('buyUrl сохраняется нормализованным (u.href)', async () => {
+    const { call, makeAuthor } = setup();
+    await makeAuthor(7);
+    const r = await call('POST', '/author/products', 7, { ...valid, buyUrl: 'https://T.me' });
+    expect((await r.json()).buyUrl).toBe('https://t.me/');
   });
 
   test('снижение цены у published ставит discountPending, повышение и draft — нет', async () => {
@@ -211,6 +258,16 @@ describe('товары автора', () => {
     repo.seed({ products: [prod({ id: id(1), authorId: 7, kind: 'external', buyUrl: 'https://t.me/x', price: 500, oldPrice: 800 })] });
     expect((await call('PATCH', `/author/products/${id(1)}`, 7, { price: 900 })).status).toBe(400);
     expect((await call('PATCH', `/author/products/${id(1)}`, 7, { price: 900, oldPrice: null })).status).toBe(200);
+  });
+
+  test('DELETE: FK-нарушение 23503 (продвижение появилось после проверки) → 409', async () => {
+    const { call, makeAuthor, repo } = setup();
+    await makeAuthor(7);
+    repo.seed({ products: [prod({ id: id(1), authorId: 7, kind: 'external' })] });
+    repo.deleteProduct = async () => { throw Object.assign(new Error('fk'), { code: '23503' }); };
+    const r = await call('DELETE', `/author/products/${id(1)}`, 7);
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toBe('У товара есть продвижения — его можно снять с публикации');
   });
 
   test('DELETE: свой → 204 и удалён; с продвижением → 409 и остаётся', async () => {
@@ -290,6 +347,15 @@ describe('картинки', () => {
     expect((await upload(s, 7, png(10), 'image/png', 'type=avatar')).status).toBe(400);
     expect((await upload(s, 7, png(10), 'image/png', '')).status).toBe(400);
     expect((await upload(s, 7, png(0))).status).toBe(400);
+  });
+
+  test('отдача: content-type по расширению пути, nosniff', async () => {
+    const s = setup();
+    await s.makeAuthor(7);
+    const { url } = await (await upload(s, 7, png(5), 'image/webp')).json();
+    const get = await s.handle(new Request('http://x' + url));
+    expect(get.headers.get('content-type')).toBe('image/webp');
+    expect(get.headers.get('x-content-type-options')).toBe('nosniff');
   });
 
   test('GET /api/img: неверный путь и отсутствующий файл → 404', async () => {

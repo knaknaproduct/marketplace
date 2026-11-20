@@ -349,7 +349,7 @@ export class SupabaseRepo implements Repo {
   }
 
   async updateProduct(authorId: number | null, id: string, patch: Partial<ProductRow>): Promise<ProductRow | null> {
-    const q = this.db.from('products').update(fromProductRow({ ...patch, id: undefined })).eq('id', id);
+    const q = this.db.from('products').update(fromProductRow({ ...patch, id: undefined })).eq('id', id).neq('status', 'blocked');
     const r = check(
       await (authorId === null ? q.is('author_id', null) : q.eq('author_id', authorId)).select('*').maybeSingle(),
     ) as ProductDbRow | null;
@@ -395,9 +395,9 @@ export class SupabaseRepo implements Repo {
     if (error) {
       const e = error as { status?: number; statusCode?: string | number; message: string };
       // Нет объекта: storage отвечает 404 (в старых версиях — 400 «Object not found»).
-      if (Number(e.statusCode ?? e.status) === 404 || /not found/i.test(e.message)) return null;
+      if (!/bucket/i.test(e.message) && (Number(e.statusCode ?? e.status) === 404 || /object not found/i.test(e.message))) return null;
       throw new Error(e.message, { cause: error });
     }
-    return { bytes: new Uint8Array(await data.arrayBuffer()), contentType: data.type || 'application/octet-stream' };
+    return { bytes: new Uint8Array(await data.arrayBuffer()), contentType: data.type };
   }
 }

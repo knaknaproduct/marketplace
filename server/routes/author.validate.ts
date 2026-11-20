@@ -3,7 +3,7 @@ import type { Format, Product } from '../../shared/types';
 
 const FORMATS: Format[] = ['pdf', 'table', 'course', 'audio', 'bundle'];
 const MAX_PREVIEWS = 3;
-const IMG_URL = /^\/api\/img\/(admin|\d+)\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
+const IMG_URL = /^\/api\/img\/\d+\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
 
 /** Поля, которые автор вправе задавать; всё остальное в теле игнорируется. */
 export type ProductInput = Pick<
@@ -23,11 +23,12 @@ export function httpsUrl(v: unknown, field: string): string {
     throw bad(`${field}: некорректная ссылка`);
   }
   if (u.protocol !== 'https:' || u.username || u.password || !u.hostname) throw bad(`${field}: некорректная ссылка`);
-  return t;
+  if (u.href.length > 500) throw bad(`${field}: ссылка длиннее 500 символов`);
+  return u.href;
 }
 
-function imageUrl(v: unknown, field: string): string {
-  if (typeof v !== 'string' || !IMG_URL.test(v)) throw bad(`${field}: нужна загруженная картинка`);
+function imageUrl(v: unknown, field: string, userId: number): string {
+  if (typeof v !== 'string' || !IMG_URL.test(v) || !v.startsWith(`/api/img/${userId}/`)) throw bad(`${field}: нужна своя загруженная картинка`);
   return v;
 }
 
@@ -40,7 +41,7 @@ const int = (v: unknown, field: string, min: number, max: number): number => {
  * Разбирает тело создания (base=null: title, summary, price, format обязательны) или правки (base — текущие значения).
  * Возвращает итоговые значения всех полей; межполевые проверки идут по итогу.
  */
-export function parseProductInput(raw: Record<string, unknown>, base: ProductInput | null, sectionIds: Set<string>): ProductInput {
+export function parseProductInput(raw: Record<string, unknown>, base: ProductInput | null, sectionIds: Set<string>, userId: number): ProductInput {
   const out: ProductInput = base
     ? { ...base }
     : { sectionId: null, title: '', summary: '', description: '', coverUrl: null, previewUrls: [], price: 0, oldPrice: null, format: 'pdf', buyUrl: null, status: 'draft' };
@@ -62,11 +63,11 @@ export function parseProductInput(raw: Record<string, unknown>, base: ProductInp
     out.format = raw.format as Format;
   }
   if (given('buyUrl')) out.buyUrl = raw.buyUrl === null || raw.buyUrl === '' ? null : httpsUrl(raw.buyUrl, 'buyUrl');
-  if (given('coverUrl')) out.coverUrl = raw.coverUrl === null ? null : imageUrl(raw.coverUrl, 'coverUrl');
+  if (given('coverUrl')) out.coverUrl = raw.coverUrl === null ? null : imageUrl(raw.coverUrl, 'coverUrl', userId);
   if (given('previewUrls')) {
     const p = raw.previewUrls;
     if (!Array.isArray(p) || p.length > MAX_PREVIEWS) throw bad(`previewUrls: не больше ${MAX_PREVIEWS} картинок`);
-    out.previewUrls = p.map((u) => imageUrl(u, 'previewUrls'));
+    out.previewUrls = p.map((u) => imageUrl(u, 'previewUrls', userId));
   }
   if (given('status')) {
     if (raw.status !== 'draft' && raw.status !== 'published') throw bad('status: draft или published');

@@ -53,7 +53,7 @@ export interface Repo {
   // --- Кабинет автора ---
   getPromoLink(code: string): Promise<PromoLink | null>;
   createProduct(row: ProductRow): Promise<ProductRow>;
-  /** Меняет товар, только если он принадлежит authorId (null — товар владельца); иначе null. */
+  /** Меняет товар, только если он принадлежит authorId (null — товар владельца) и не заблокирован; иначе null. */
   updateProduct(authorId: number | null, id: string, patch: Partial<ProductRow>): Promise<ProductRow | null>;
   /** true, если товар был его и удалён. Каскадом уходят избранное, события и жалобы. */
   deleteProduct(authorId: number | null, id: string): Promise<boolean>;

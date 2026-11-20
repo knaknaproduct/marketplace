@@ -145,7 +145,7 @@ export class MemoryRepo implements Repo {
 
   async updateProduct(authorId: number | null, id: string, patch: Partial<ProductRow>): Promise<ProductRow | null> {
     const cur = this.products.get(id);
-    if (!cur || cur.authorId !== authorId) return null;
+    if (!cur || cur.authorId !== authorId || cur.status === 'blocked') return null;
     const next = { ...cur, ...patch };
     this.products.set(id, next);
     return { ...next };
