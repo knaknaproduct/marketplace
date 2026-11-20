@@ -255,21 +255,10 @@ export class SupabaseRepo implements Repo {
   }
 
   async listFavorites(userId: number, now: number): Promise<ProductRow[]> {
-    const favs = check(
-      await this.db
-        .from('favorites')
-        .select('product_id')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(MAX_CATALOG_ROWS),
-    ) as { product_id: string }[];
-    if (favs.length === 0) return [];
-    // Видимость — только через visible_products: пересекаем избранное с ней.
-    const rows = check(
-      await this.db.rpc('visible_products', { p_now: now }).in('id', favs.map((f) => f.product_id)),
-    ) as ProductDbRow[];
-    const byId = new Map(rows.map((r) => [r.id, toProductRow(r)]));
-    return favs.map((f) => byId.get(f.product_id)).filter((p): p is ProductRow => !!p);
+    // SQL-функция поверх visible_products (0005): порядок — created_at избранного, лимит 1000
+    // намеренный (как MAX_CATALOG_ROWS).
+    const rows = check(await this.db.rpc('visible_favorites', { p_user: userId, p_now: now })) as ProductDbRow[];
+    return rows.map(toProductRow);
   }
 
   async favoritersOf(productId: string): Promise<number[]> {
