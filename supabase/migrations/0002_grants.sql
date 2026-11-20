@@ -10,3 +10,7 @@ to service_role;
 
 -- events.id — identity: для insert нужны права на последовательность.
 grant usage, select on all sequences in schema public to service_role;
+
+-- Таблицы, созданные следующими миграциями, получают права автоматически.
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;

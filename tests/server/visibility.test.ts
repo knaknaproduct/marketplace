@@ -32,6 +32,12 @@ describe('isVisible', () => {
   it('paidUntil == now — скрыт (строго больше)', () => {
     expect(isVisible(product(), author({ paidUntil: NOW }), NOW)).toBe(false);
   });
+  it('триал истёк, подписка действует — виден', () => {
+    expect(isVisible(product(), author({ trialUntil: NOW - 1, paidUntil: NOW + 1 }), NOW)).toBe(true);
+  });
+  it('подписка истекла, триал действует — виден', () => {
+    expect(isVisible(product(), author({ trialUntil: NOW + 1, paidUntil: NOW - 1 }), NOW)).toBe(true);
+  });
   it('автор отсутствует при authorId — скрыт', () => {
     expect(isVisible(product(), null, NOW)).toBe(false);
   });

@@ -1,5 +1,6 @@
 -- Маркетплейс цифровых товаров: начальная схема.
 -- Доступ к данным — только с сервера через service role. RLS включён без политик.
+-- Денежные/аудит-таблицы (payments, orders, promotions) и authors/products не каскадятся: удаление — явное решение админа.
 -- Время — bigint (unix-секунды), деньги — integer (рубли).
 
 create table users (
@@ -12,7 +13,7 @@ create table users (
 );
 
 create table authors (
-  user_id bigint primary key references users (id) on delete cascade,
+  user_id bigint primary key references users (id) on delete restrict,
   display_name text not null,
   avatar_url text,
   contact_url text not null,
@@ -39,7 +40,7 @@ create table collections (
 
 create table products (
   id uuid primary key default gen_random_uuid(),
-  author_id bigint references authors (user_id) on delete cascade, -- null = товар владельца
+  author_id bigint references authors (user_id) on delete restrict, -- null = товар владельца
   section_id uuid references sections (id) on delete set null,
   title text not null,
   summary text not null default '',
@@ -57,6 +58,7 @@ create table products (
   created_at bigint not null
 );
 create index products_section_status_idx on products (section_id, status);
+create index products_author_id_idx on products (author_id);
 
 create table favorites (
   user_id bigint not null references users (id) on delete cascade,
@@ -83,7 +85,7 @@ create table tariffs (
 
 create table payments (
   id uuid primary key default gen_random_uuid(),
-  user_id bigint not null references users (id) on delete cascade,
+  user_id bigint not null references users (id) on delete restrict,
   kind text not null check (kind in ('purchase', 'subscription', 'promotion', 'service')),
   ref_id text not null,
   amount integer not null check (amount >= 0),
@@ -96,7 +98,7 @@ create index payments_user_kind_idx on payments (user_id, kind);
 
 create table promotions (
   id uuid primary key default gen_random_uuid(),
-  product_id uuid not null references products (id) on delete cascade,
+  product_id uuid not null references products (id) on delete restrict,
   type text not null check (type in ('top', 'banner', 'mailing')),
   starts_at bigint,
   ends_at bigint,
@@ -113,7 +115,7 @@ create table services (
 
 create table orders (
   id uuid primary key default gen_random_uuid(),
-  author_id bigint not null references authors (user_id) on delete cascade,
+  author_id bigint not null references authors (user_id) on delete restrict,
   service_id uuid not null references services (id),
   comment text not null default '',
   status text not null default 'pending_payment' check (status in ('pending_payment', 'paid', 'in_work', 'done')),

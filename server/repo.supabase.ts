@@ -57,8 +57,13 @@ const fromAuthor = (a: AuthorRow): AuthorDbRow => ({
   expired_notified_for: a.expiredNotifiedFor,
 });
 
-function check<T>(res: { data: T; error: { message: string } | null }): T {
-  if (res.error) throw new Error(res.error.message);
+function check<T>(res: { data: T; error: { message: string; code?: string } | null }): T {
+  if (res.error) {
+    // cause сохраняет исходную ошибку PostgREST (code '23505' = нарушение уникальности).
+    throw Object.assign(new Error(res.error.message, { cause: res.error }), {
+      code: (res.error as { code?: string }).code,
+    });
+  }
   return res.data;
 }
 
