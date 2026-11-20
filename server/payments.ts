@@ -1,7 +1,7 @@
 // Единственное место побочных эффектов оплаты.
 import type { Payment } from '../shared/types';
 import type { Deps } from './deps';
-import { alertNoFiles, deliverPurchase } from './delivery';
+import { alertAdmins, deliverAndAlert } from './delivery';
 import { UUID } from './http';
 
 export type PaymentHandler = (deps: Deps, p: Payment) => Promise<void>;
@@ -9,7 +9,13 @@ export type PaymentHandler = (deps: Deps, p: Payment) => Promise<void>;
 /** Реестр обработчиков по виду платежа; purchase — здесь, остальные подставляют Task 9–11. */
 export const handlers: Record<Payment['kind'], PaymentHandler> = {
   purchase: async (deps, p) => {
-    if ((await deliverPurchase(deps, p)) === 'no_files') await alertNoFiles(deps, p);
+    // Вторая оплата того же товара тем же человеком (старая ссылка + новая): деньги взяты дважды.
+    const dup = (await deps.repo.listPurchases(p.userId)).find((x) => x.refId === p.refId && x.id !== p.id);
+    if (dup) {
+      await alertAdmins(deps, `Повторная оплата товара ${p.refId}, нужен возврат: платёж ${p.id} (уже оплачен ${dup.id}), пользователь ${p.userId}`);
+      return;
+    }
+    await deliverAndAlert(deps, p);
   },
   subscription: async () => {},
   promotion: async () => {},

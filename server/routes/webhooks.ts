@@ -1,5 +1,5 @@
 import type { Deps } from '../deps';
-import { deliverPurchase } from '../delivery';
+import { deliverAndAlert } from '../delivery';
 import { bad, HttpError, json, UUID } from '../http';
 import { applyPaid } from '../payments';
 import { parseBracketForm, verifyProdamus } from '../prodamus';
@@ -98,17 +98,21 @@ async function handleMessage(deps: Deps, m: TgMessage): Promise<void> {
     await deps.repo.ensureUser({ id: from.id, name: from.first_name ?? '', username: from.username ?? null, source: sourceOf(payload) });
     await deps.repo.setBotBlocked(from.id, false);
     const startapp = payload && /^[A-Za-z0-9_-]{1,64}$/.test(payload) ? `?startapp=${payload}` : '';
-    await deps.bot.sendMessage(from.id, 'Добро пожаловать в каталог мини-продуктов!', {
-      text: 'Открыть каталог',
-      url: deps.appLink + startapp,
-    });
-    // Купил, пока бот был заблокирован → досылаем; сбой одной выдачи не мешает остальным.
-    for (const p of await deps.repo.undeliveredPurchases(from.id)) {
-      try {
-        await deliverPurchase(deps, p);
-      } catch (e) {
-        console.error(`bot webhook: redelivery of payment ${p.id} failed`, e);
+    try {
+      await deps.bot.sendMessage(from.id, 'Добро пожаловать в каталог мини-продуктов!', {
+        text: 'Открыть каталог',
+        url: deps.appLink + startapp,
+      });
+    } catch (e) {
+      console.error('bot webhook: greeting failed', e);
+    }
+    // Купил, пока бот был заблокирован → досылаем (не больше 10 за раз, остальное — следующим /start).
+    try {
+      for (const p of (await deps.repo.undeliveredPurchases(from.id)).slice(0, 10)) {
+        if ((await deliverAndAlert(deps, p)) === 'blocked') break;
       }
+    } catch (e) {
+      console.error('bot webhook: redelivery failed', e);
     }
     return;
   }

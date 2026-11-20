@@ -29,6 +29,8 @@ export interface Repo {
 
   /** Только видимые товары (см. visibility.ts), порядок не определён — сортирует вызывающий. */
   listVisibleProducts(f: ProductFilter, now: number): Promise<ProductRow[]>;
+  /** Товары по id независимо от видимости (одним запросом); отсутствующие пропускаются. */
+  getProducts(ids: string[]): Promise<ProductRow[]>;
   /** Товар независимо от видимости. */
   getProduct(id: string): Promise<ProductRow | null>;
   listSections(): Promise<Section[]>;
@@ -52,9 +54,9 @@ export interface Repo {
 
   /** Свежий неоплаченный платёж за товар (создан не раньше since), новейший; null — нет. */
   pendingPurchase(userId: number, productId: string, since: number): Promise<Payment | null>;
-  /** Оплаченные покупки пользователя (kind='purchase'), новые первыми. */
+  /** Оплаченные покупки пользователя (kind='purchase'), новые первыми, не больше 200. */
   listPurchases(userId: number): Promise<Payment[]>;
-  /** Оплаченные покупки, файлы по которым ещё не доставлены (delivered_at null). */
+  /** Оплаченные покупки, файлы по которым ещё не доставлены (delivered_at null), старые первыми. */
   undeliveredPurchases(userId: number): Promise<Payment[]>;
   setDelivered(paymentId: string, at: number): Promise<void>;
 

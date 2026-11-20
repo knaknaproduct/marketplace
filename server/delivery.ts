@@ -22,16 +22,40 @@ export async function deliverPurchase(deps: Deps, p: Payment): Promise<DeliveryR
   return 'delivered';
 }
 
-/** Оплачено, а выдавать нечего: сообщаем админам, чтобы выдали вручную или вернули деньги. */
-export async function alertNoFiles(deps: Deps, p: Payment): Promise<void> {
-  const product = await deps.repo.getProduct(p.refId);
-  const text = `Оплачен товар без файлов: «${product?.title ?? p.refId}», платёж ${p.id}`;
+/** Сообщение всем админам (и в лог); сбой одного админа не мешает остальным. */
+export async function alertAdmins(deps: Deps, text: string): Promise<void> {
   console.error(text);
   for (const admin of deps.adminIds) {
     try {
       await deps.bot.sendMessage(admin, text);
     } catch (e) {
-      console.error(`alertNoFiles: admin ${admin} not notified`, e);
+      console.error(`alertAdmins: admin ${admin} not notified`, e);
     }
+  }
+}
+
+const titleOf = async (deps: Deps, p: Payment) => (await deps.repo.getProduct(p.refId))?.title ?? p.refId;
+
+/** Оплачено, а выдавать нечего: сообщаем админам, чтобы выдали вручную или вернули деньги. */
+export async function alertNoFiles(deps: Deps, p: Payment): Promise<void> {
+  await alertAdmins(deps, `Оплачен товар без файлов: «${await titleOf(deps, p)}», платёж ${p.id}`);
+}
+
+/**
+ * deliverPurchase, который не бросает: сбой Telegram или пустой товар → алерт админам.
+ * 'error' — выдача не удалась (покупатель файлов не получил).
+ */
+export async function deliverAndAlert(deps: Deps, p: Payment): Promise<DeliveryResult | 'error'> {
+  try {
+    const r = await deliverPurchase(deps, p);
+    if (r === 'no_files') await alertNoFiles(deps, p);
+    return r;
+  } catch (e) {
+    try {
+      await alertAdmins(deps, `Оплачено, выдача не удалась: «${await titleOf(deps, p)}», платёж ${p.id}: ${(e as Error).message}`);
+    } catch (e2) {
+      console.error('deliverAndAlert: alert failed', e2);
+    }
+    return 'error';
   }
 }

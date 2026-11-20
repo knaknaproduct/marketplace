@@ -36,7 +36,7 @@ export async function buy(ctx: Ctx, deps: Deps, productId: string): Promise<Resp
 
   // Повторное нажатие не плодит pending-строки: отдаём новую подписанную ссылку на тот же платёж.
   const pending = await deps.repo.pendingPurchase(ctx.user.id, productId, ctx.now - PENDING_REUSE_SEC);
-  if (pending) {
+  if (pending && pending.amount === product.price) {
     const url = await paymentLink(deps.prodamus, { orderId: pending.id, title: product.title, price: pending.amount });
     return json(200, { url });
   }

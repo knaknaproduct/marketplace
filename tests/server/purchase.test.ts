@@ -165,3 +165,75 @@ test('GET /purchases: новые оплаченные первыми, pending н
   expect(list.map((x) => x.product.id)).toEqual([id(2), id(1)]);
   expect(await (await s.call('GET', '/purchases', 6)).json()).toEqual([]);
 });
+
+const silent = () => vi.spyOn(console, 'error').mockImplementation(() => {});
+const adminTexts = (s: ReturnType<typeof setup>) =>
+  s.bot.calls.filter((c) => c.kind === 'message' && c.chatId === ADMIN).map((c) => (c as any).text as string);
+
+test('sendFiles бросает при оплате: оплата остаётся, админам алерт, delivered:false', async () => {
+  const s = setup();
+  s.repo.seed({ products: [prod({ id: id(1), title: 'Гайд', price: 500 })] });
+  const err = silent();
+  const o = orderOf((await buy(s, id(1))).body.url!);
+  s.bot.sendFiles = async () => { throw new Error('Telegram 400: wrong file_id'); };
+  expect(await s.pay(o)).toBe('applied');
+  expect(adminTexts(s)).toEqual([`Оплачено, выдача не удалась: «Гайд», платёж ${o}: Telegram 400: wrong file_id`]);
+  expect((await s.repo.getPayment(o))!.status).toBe('paid');
+  expect(((await (await s.call('GET', '/purchases')).json()) as any[])[0].delivered).toBe(false);
+  err.mockRestore();
+});
+
+test('resend: sendFiles бросает → 200 {delivered:false} и алерт; no_files → алерт', async () => {
+  const s = setup();
+  s.repo.seed({ products: [prod({ id: id(1), price: 500 }), prod({ id: id(2), title: 'Пусто', price: 500, fileIds: [] })] });
+  const err = silent();
+  await s.pay(orderOf((await buy(s, id(1))).body.url!), 'a');
+  await s.pay(orderOf((await buy(s, id(2))).body.url!), 'b');
+  s.bot.calls.length = 0;
+  s.bot.sendFiles = async () => { throw new Error('429'); };
+  const r = await s.call('POST', `/purchases/${id(1)}/resend`);
+  expect(r.status).toBe(200);
+  expect(await r.json()).toEqual({ delivered: false });
+  expect(adminTexts(s)[0]).toContain('выдача не удалась');
+  s.bot.calls.length = 0;
+  expect(await (await s.call('POST', `/purchases/${id(2)}/resend`)).json()).toEqual({ delivered: false });
+  expect(adminTexts(s)[0]).toContain('Оплачен товар без файлов: «Пусто»');
+  err.mockRestore();
+});
+
+test('buy: pending со старой ценой не переиспользуется', async () => {
+  const s = setup();
+  s.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
+  const a = orderOf((await buy(s, id(1))).body.url!);
+  await s.repo.updateProduct(null, id(1), { price: 700 });
+  const b = (await buy(s, id(1))).body.url!;
+  expect(orderOf(b)).not.toBe(a);
+  expect(new URL(b).searchParams.get('products[0][price]')).toBe('700');
+});
+
+test('двойная оплата того же товара: вторая не выдаёт файлы, админам — нужен возврат', async () => {
+  const s = setup();
+  s.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
+  const err = silent();
+  const o1 = orderOf((await buy(s, id(1))).body.url!);
+  await s.pay(o1, 'a');
+  // вторая pending — как если бы старая ссылка осталась открытой
+  await s.repo.createPayment({ id: id(60), userId: BUYER, kind: 'purchase', refId: id(1), amount: 500, status: 'pending', prodamusId: null, paidAt: null, deliveredAt: null });
+  s.bot.calls.length = 0;
+  await s.pay(id(60), 'b');
+  err.mockRestore();
+  expect(s.bot.calls.filter((c) => c.kind === 'files')).toEqual([]);
+  expect(adminTexts(s)[0]).toContain(`Повторная оплата товара ${id(1)}, нужен возврат: платёж ${id(60)}`);
+});
+
+test('GET /purchases: товары одним запросом, без getProduct на каждую покупку', async () => {
+  const s = setup();
+  s.repo.seed({ products: [prod({ id: id(1), price: 500 }), prod({ id: id(2), price: 500 })] });
+  await s.pay(orderOf((await buy(s, id(1))).body.url!), 'a');
+  await s.pay(orderOf((await buy(s, id(2))).body.url!), 'b');
+  const one = vi.spyOn(s.repo, 'getProduct');
+  const many = vi.spyOn(s.repo, 'getProducts');
+  expect(((await (await s.call('GET', '/purchases')).json()) as any[])).toHaveLength(2);
+  expect(one).not.toHaveBeenCalled();
+  expect(many).toHaveBeenCalledTimes(1);
+});

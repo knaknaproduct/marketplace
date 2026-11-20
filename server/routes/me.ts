@@ -1,6 +1,6 @@
 import type { Ctx } from '../auth';
 import type { Deps } from '../deps';
-import { deliverPurchase } from '../delivery';
+import { deliverAndAlert } from '../delivery';
 import { HttpError, json, UUID } from '../http';
 import { toCard } from './catalog';
 import type { AuthorProfile, Me } from '../../shared/types';
@@ -43,12 +43,13 @@ export async function me(ctx: Ctx, deps: Deps): Promise<Response> {
   return json(200, body);
 }
 
-/** GET /api/purchases — купленное, новое первым. Товар берём из getProduct: скрытый после покупки всё равно показываем. */
+/** GET /api/purchases — купленное, новое первым. Товары берём по id (не из каталога): скрытый после покупки всё равно показываем. */
 export async function purchases(ctx: Ctx, deps: Deps): Promise<Response> {
   const list = await deps.repo.listPurchases(ctx.user.id);
+  const rows = new Map((await deps.repo.getProducts(list.map((p) => p.refId))).map((r) => [r.id, r]));
   const items = [];
   for (const p of list) {
-    const row = await deps.repo.getProduct(p.refId);
+    const row = rows.get(p.refId);
     if (!row) continue;
     items.push({ product: toCard(row, new Set()), paidAt: p.paidAt as number, delivered: p.deliveredAt !== null });
   }
@@ -59,5 +60,5 @@ export async function purchases(ctx: Ctx, deps: Deps): Promise<Response> {
 export async function resend(ctx: Ctx, deps: Deps, productId: string): Promise<Response> {
   const payment = UUID.test(productId) ? await deps.repo.paidPurchase(ctx.user.id, productId) : null;
   if (!payment) throw new HttpError(404, 'Покупка не найдена');
-  return json(200, { delivered: (await deliverPurchase(deps, payment)) === 'delivered' });
+  return json(200, { delivered: (await deliverAndAlert(deps, payment)) === 'delivered' });
 }

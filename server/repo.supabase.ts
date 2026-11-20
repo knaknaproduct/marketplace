@@ -238,6 +238,12 @@ export class SupabaseRepo implements Repo {
     return r ? toProductRow(r) : null;
   }
 
+  async getProducts(ids: string[]): Promise<ProductRow[]> {
+    if (ids.length === 0) return [];
+    const rows = check(await this.db.from('products').select('*').in('id', ids)) as ProductDbRow[];
+    return rows.map(toProductRow);
+  }
+
   async listSections(): Promise<Section[]> {
     const rows = check(await this.db.from('sections').select('id, title, emoji, sort').order('sort')) as Section[];
     return rows.map((r) => ({ id: r.id, title: r.title, emoji: r.emoji, sort: r.sort }));
@@ -363,7 +369,8 @@ export class SupabaseRepo implements Repo {
         .eq('user_id', userId)
         .eq('kind', 'purchase')
         .eq('status', 'paid')
-        .order('paid_at', { ascending: false }),
+        .order('paid_at', { ascending: false })
+        .limit(200),
     ) as PaymentDbRow[];
     return rows.map(toPayment);
   }

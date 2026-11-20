@@ -66,6 +66,10 @@ export class MemoryRepo implements Repo {
     return p ? { ...p } : null;
   }
 
+  async getProducts(ids: string[]): Promise<ProductRow[]> {
+    return ids.flatMap((id) => (this.products.has(id) ? [{ ...this.products.get(id)! }] : []));
+  }
+
   async listSections(): Promise<Section[]> {
     return this.sections.map((s) => ({ ...s }));
   }
@@ -148,11 +152,12 @@ export class MemoryRepo implements Repo {
     return this.payments
       .filter((x) => x.userId === userId && x.kind === 'purchase' && x.status === 'paid')
       .sort((a, b) => (b.paidAt ?? 0) - (a.paidAt ?? 0))
+      .slice(0, 200)
       .map((x) => ({ ...x }));
   }
 
   async undeliveredPurchases(userId: number): Promise<Payment[]> {
-    return (await this.listPurchases(userId)).filter((x) => x.deliveredAt === null);
+    return (await this.listPurchases(userId)).filter((x) => x.deliveredAt === null).reverse();
   }
 
   async setDelivered(paymentId: string, at: number): Promise<void> {

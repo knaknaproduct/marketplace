@@ -101,3 +101,36 @@ test('прочие апдейты и сообщения игнорируются
   expect(err).toHaveBeenCalled();
   err.mockRestore();
 });
+
+const adminTexts = (s: ReturnType<typeof setup>) =>
+  s.bot.calls.filter((c) => c.kind === 'message' && c.chatId === 99).map((c) => (c as any).text as string);
+
+test('/start: товар без файлов → алерт админу; сбой sendFiles не мешает остальным покупкам', async () => {
+  const s = setup();
+  s.repo.seed({
+    products: [prod({ id: id(1), title: 'Пусто', fileIds: [] }), prod({ id: id(2), title: 'Б', fileIds: ['b1'] })],
+    payments: [paid({}), paid({ id: id(101), refId: id(2), paidAt: NOW - 10, prodamusId: 'q' })],
+  });
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await s.send(msg(5, { text: '/start' }));
+  err.mockRestore();
+  expect(adminTexts(s)).toEqual([`Оплачен товар без файлов: «Пусто», платёж ${id(100)}`]);
+  expect(s.bot.calls.filter((c) => c.kind === 'files')).toHaveLength(1);
+});
+
+test('/start: сбой приветствия не отменяет досылку; blocked прерывает цикл; не больше 10', async () => {
+  const s = setup();
+  const payments = Array.from({ length: 12 }, (_, i) => paid({ id: id(200 + i), prodamusId: 'p' + i, paidAt: NOW - 100 + i }));
+  s.repo.seed({ products: [prod({ id: id(1) })], payments });
+  const orig = s.bot.sendMessage.bind(s.bot);
+  s.bot.sendMessage = async () => { throw new Error('boom'); };
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  expect((await s.send(msg(5, { text: '/start' }))).status).toBe(200);
+  expect(s.bot.calls.filter((c) => c.kind === 'files')).toHaveLength(10);
+  err.mockRestore();
+  s.bot.calls.length = 0;
+  s.bot.sendMessage = orig;
+  s.bot.result = 'blocked';
+  await s.send(msg(5, { text: '/start' }));
+  expect(s.bot.calls.filter((c) => c.kind === 'files')).toHaveLength(1);
+});
