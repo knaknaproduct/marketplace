@@ -11,9 +11,10 @@ export async function createPayment(
   amount: number,
   title: string,
 ): Promise<{ payment: Payment; url: string }> {
+  if (!Number.isInteger(amount) || amount <= 0) throw new Error(`createPayment: bad amount ${amount}`);
   const payment: Payment = {
     id: crypto.randomUUID(), userId, kind, refId, amount, status: 'pending', prodamusId: null, paidAt: null, deliveredAt: null,
   };
   await deps.repo.createPayment(payment);
-  return { payment, url: paymentLink(deps.prodamus.shopUrl, { orderId: payment.id, title, price: amount }) };
+  return { payment, url: await paymentLink(deps.prodamus, { orderId: payment.id, title, price: amount }) };
 }

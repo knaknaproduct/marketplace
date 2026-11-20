@@ -12,6 +12,20 @@ function sumMatches(sum: unknown, currency: unknown, amount: number): boolean {
   return Math.round(Number(sum) * 100) === amount * 100;
 }
 
+const s = (v: unknown) => (typeof v === 'string' ? v : '');
+const maskEmail = (e: string) => (e ? e.replace(/^(.).*(@.*)$/, '$1***$2') : '');
+const maskPhone = (p: string) => (p.length > 4 ? '***' + p.slice(-4) : p ? '***' : '');
+
+/** Деньги получены, но не применены: всё, что нужно для ручного разбора/возврата. */
+function lost(reason: string, f: Record<string, unknown>, extra = ''): void {
+  console.error(
+    `prodamus webhook: ${reason}${extra ? ' ' + extra : ''}; order_id=${s(f.order_id)} order_num=${JSON.stringify(s(f.order_num))} ` +
+      `sum=${s(f.sum)} currency=${s(f.currency)} email=${maskEmail(s(f.customer_email))} phone=${maskPhone(s(f.customer_phone))}`,
+  );
+}
+
+const truthy = (v: unknown) => typeof v === 'string' && v !== '' && v !== '0';
+
 /** POST /api/pay/webhook — уведомление Prodamus (form-urlencoded + заголовок Sign). */
 export async function payWebhook(req: Request, deps: Deps): Promise<Response> {
   if (req.method !== 'POST') throw new HttpError(405, 'Метод не поддерживается');
@@ -22,18 +36,36 @@ export async function payWebhook(req: Request, deps: Deps): Promise<Response> {
 
   // Дальше подпись верна: что бы ни случилось, отвечаем 200, чтобы Prodamus не ретраил бесконечно.
   if (fields.payment_status !== 'success') return ok();
-  const orderNum = typeof fields.order_num === 'string' ? fields.order_num : '';
-  const prodamusId = typeof fields.order_id === 'string' ? fields.order_id : '';
-  const payment = orderNum && UUID.test(orderNum) ? await deps.repo.getPayment(orderNum) : null;
+  // Пользовательский демо-режим формы подписан боевым ключом — без этой проверки он даёт платный контент даром.
+  if (truthy(fields.demo_mode) && !deps.prodamus.allowDemo) {
+    lost('demo_mode payment ignored', fields);
+    return ok();
+  }
+  const orderNum = s(fields.order_num);
+  const prodamusId = s(fields.order_id);
+  const payment = UUID.test(orderNum) ? await deps.repo.getPayment(orderNum) : null;
+  // Скидки на стороне payform (промокоды, партнёрка) тоже попадут сюда: сумма меньше платежа — вручную.
   if (payment && !sumMatches(fields.sum, fields.currency, payment.amount)) {
-    console.error(`prodamus webhook: sum mismatch for payment ${payment.id}: paid ${String(fields.sum)} ${String(fields.currency)}, expected ${payment.amount}`);
+    lost('sum mismatch, not applied', fields, `payment=${payment.id} expected=${payment.amount}`);
     return ok();
   }
   if (!prodamusId) {
-    console.error(`prodamus webhook: no order_id for payment ${orderNum}`);
+    lost('no order_id, not applied', fields);
     return ok();
   }
-  const r = await applyPaid(deps, orderNum, prodamusId, deps.now());
-  if (r === 'unknown') console.error(`prodamus webhook: unknown order_num ${JSON.stringify(orderNum)}`);
+  try {
+    const r = await applyPaid(deps, orderNum, prodamusId, deps.now());
+    if (r === 'unknown') lost('unknown order_num', fields);
+    if (r === 'duplicate') {
+      const cur = await deps.repo.getPayment(orderNum);
+      // Тот же заказ оплачен повторно в другом заказе Prodamus (ссылку открыли дважды): деньги взяты дважды.
+      if (cur && cur.prodamusId !== prodamusId) {
+        lost('DOUBLE PAYMENT, refund needed', fields, `payment=${cur.id} recorded_prodamus_id=${cur.prodamusId}`);
+      }
+    }
+  } catch (e) {
+    if ((e as { code?: string }).code !== '23505') throw e;
+    lost('prodamus_id already used by another payment', fields);
+  }
   return ok();
 }

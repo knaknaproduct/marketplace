@@ -13,19 +13,30 @@
 // [L] https://help.prodamus.ru/help_documentations_pf1/payform/tekhnicheskaya-dokumentaciya/sozdanie-platezhnoy-ssylki
 //     - параметры ссылки: `do` (link|pay), `order_id` (номер заказа в вашей системе),
 //       `products[i][name|price|quantity]`, `sys`, `urlSuccess`, `urlNotification`, `signature`.
-//     - В доках `signature` ссылки помечена обязательной; наша paymentLink её не добавляет
-//       (сигнатура задана без секрета). Если форма включит проверку подписи ссылок — нужен signProdamus.
+//     - `signature` ссылки помечена обязательной: paymentLink подписывает вложенные данные тем же алгоритмом.
+//     - `demo_mode` (уведомление, необязательное поле) — пользовательский демо-режим формы; подпись при нём боевая.
 
-export function paymentLink(shopUrl: string, p: { orderId: string; title: string; price: number }): string {
-  const q = (k: string, v: string) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`;
-  const query = [
-    q('do', 'pay'),
-    q('order_id', p.orderId),
-    q('products[0][name]', p.title),
-    q('products[0][price]', String(p.price)),
-    q('products[0][quantity]', '1'),
-  ].join('&');
-  return `${shopUrl}${shopUrl.includes('?') ? '&' : '?'}${query}`;
+/** Вложенные данные -> плоский bracket-query (`products[0][name]=…`), значения кодируются encodeURIComponent. */
+function toQuery(v: unknown, prefix: string, out: string[]): string[] {
+  if (v !== null && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) toQuery(x, prefix ? `${prefix}[${k}]` : k, out);
+  } else out.push(`${encodeURIComponent(prefix)}=${encodeURIComponent(String(v))}`);
+  return out;
+}
+
+/** Подписанная ссылка на оплату: подписываются вложенные данные (как в официальных примерах), затем плоский query + signature. */
+export async function paymentLink(
+  cfg: { shopUrl: string; secret: string },
+  p: { orderId: string; title: string; price: number },
+): Promise<string> {
+  const data = {
+    do: 'pay',
+    order_id: p.orderId,
+    products: [{ name: p.title, price: String(p.price), quantity: '1' }],
+  };
+  const signature = await signProdamus(data, cfg.secret);
+  const query = [...toQuery(data, '', []), `signature=${signature}`].join('&');
+  return `${cfg.shopUrl}${cfg.shopUrl.includes('?') ? '&' : '?'}${query}`;
 }
 
 type Nested = { [k: string]: Nested | string };

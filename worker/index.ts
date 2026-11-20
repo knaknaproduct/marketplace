@@ -12,6 +12,7 @@ export interface Env {
   SUPABASE_SERVICE_ROLE_KEY: string;
   PRODAMUS_SHOP_URL: string;
   PRODAMUS_SECRET: string;
+  PRODAMUS_ALLOW_DEMO?: string;
   ADMIN_IDS: string;
   CRON_SECRET?: string;
   APP_LINK: string;
@@ -28,7 +29,7 @@ function getHandler(env: Env) {
       botToken: env.BOT_TOKEN,
       now: () => Math.floor(Date.now() / 1000),
       adminIds: parseAdminIds(env.ADMIN_IDS),
-      prodamus: { shopUrl: env.PRODAMUS_SHOP_URL, secret: env.PRODAMUS_SECRET },
+      prodamus: { shopUrl: env.PRODAMUS_SHOP_URL, secret: env.PRODAMUS_SECRET, allowDemo: env.PRODAMUS_ALLOW_DEMO === '1' },
       appLink: env.APP_LINK,
       botWebhookSecret: env.BOT_WEBHOOK_SECRET,
       cronSecret: env.CRON_SECRET,

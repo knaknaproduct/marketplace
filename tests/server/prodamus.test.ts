@@ -1,5 +1,5 @@
 import fixture from '../fixtures/prodamus-webhook.json';
-import { canonicalJson, parseBracketForm, paymentLink, verifyProdamus } from '../../server/prodamus';
+import { canonicalJson, parseBracketForm, paymentLink, signProdamus, verifyProdamus } from '../../server/prodamus';
 
 const { data, sign, secret } = fixture;
 
@@ -45,8 +45,10 @@ test('parseBracketForm строит вложенную структуру как
   expect(({} as Record<string, unknown>).polluted).toBeUndefined();
 });
 
-test('paymentLink содержит order_id, цену и URL-кодированное название', () => {
-  const url = paymentLink('https://shop.payform.ru/', { orderId: 'abc-123', title: 'Шаблон & кейс 100%', price: 490 });
+const cfg = { shopUrl: 'https://shop.payform.ru/', secret: 'link_secret' };
+
+test('paymentLink: order_id, цена, URL-кодированное название', async () => {
+  const url = await paymentLink(cfg, { orderId: 'abc-123', title: 'Шаблон & кейс 100%', price: 490 });
   expect(url.startsWith('https://shop.payform.ru/?')).toBe(true);
   const q = new URL(url).searchParams;
   expect(q.get('do')).toBe('pay');
@@ -55,5 +57,26 @@ test('paymentLink содержит order_id, цену и URL-кодирован�
   expect(q.get('products[0][price]')).toBe('490');
   expect(q.get('products[0][quantity]')).toBe('1');
   expect(url).toContain(encodeURIComponent('Шаблон & кейс 100%'));
-  expect(paymentLink('https://s.ru/?a=1', { orderId: 'o', title: 't', price: 1 })).toContain('?a=1&do=pay');
+  expect(await paymentLink({ ...cfg, shopUrl: 'https://s.ru/?a=1' }, { orderId: 'o', title: 't', price: 1 })).toContain('?a=1&do=pay');
+});
+
+test('paymentLink: signature = подпись вложенных данных из query; меняется с ценой', async () => {
+  const sigOf = async (price: number) => {
+    const q = new URL(await paymentLink(cfg, { orderId: 'o/1', title: 'A/B', price })).searchParams;
+    const signature = q.get('signature')!;
+    q.delete('signature');
+    return { signature, nested: parseBracketForm(q) };
+  };
+  const a = await sigOf(490);
+  expect(a.signature).toBe(await signProdamus(a.nested, cfg.secret));
+  expect(await verifyProdamus(a.nested, a.signature, cfg.secret)).toBe(true);
+  const b = await sigOf(491);
+  expect(b.signature).not.toBe(a.signature);
+});
+
+test('"/" и юникод в значениях: экранирование зафиксировано независимо посчитанной подписью', async () => {
+  const f = { url: 'https://a.ru/b', name: 'Ёж/кот', products: [{ name: 'x/y' }] };
+  expect(canonicalJson(f)).toBe('{"name":"Ёж\\/кот","products":[{"name":"x\\/y"}],"url":"https:\\/\\/a.ru\\/b"}');
+  // посчитано node:crypto: HMAC-SHA256('k', canonical)
+  expect(await signProdamus(f, 'k')).toBe('e0fa2fe89bb555e7d1b2d2860a8ec5895ab8b3140a9d11ea4b9151387f1854a0');
 });

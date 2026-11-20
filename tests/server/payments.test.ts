@@ -178,3 +178,63 @@ test('createPayment: pending с uuid, ссылка с order_id=id и ценой'
   expect(q.get('products[0][price]')).toBe('490');
   expect(q.get('products[0][name]')).toBe('Шаблон');
 });
+
+const logged = () => (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0])).join('\n');
+
+test('повторная оплата того же заказа (другой order_id Prodamus): 200, но в логе оба id, сумма, платёж', async () => {
+  const { repo, handle } = setup();
+  await hook(handle, { order_id: '555' });
+  expect(console.error).not.toHaveBeenCalled();
+  expect((await hook(handle, { order_id: '777' })).status).toBe(200);
+  const log = logged();
+  expect(log).toContain('DOUBLE PAYMENT');
+  expect(log).toContain(PAY_ID);
+  expect(log).toContain('recorded_prodamus_id=555');
+  expect(log).toContain('order_id=777');
+  expect(log).toContain('sum=1000.00');
+  expect(log).toContain('e***@domain.com'); // почта замаскирована
+  expect(log).not.toContain('email@domain.com');
+  expect(log).not.toContain('+79999999999');
+  expect(calls).toHaveLength(1);
+  expect((await repo.getPayment(PAY_ID))?.prodamusId).toBe('555');
+  // тот же order_id (ретрай Prodamus) — не двойная оплата, без лога
+  vi.mocked(console.error).mockClear();
+  await hook(handle, { order_id: '555' });
+  expect(console.error).not.toHaveBeenCalled();
+});
+
+test('demo_mode: не применяем (200, лог), pending; с allowDemo — применяем', async () => {
+  const { repo, handle } = setup();
+  expect((await hook(handle, { demo_mode: '1' })).status).toBe(200);
+  expect(logged()).toContain('demo_mode');
+  expect(await repo.getPayment(PAY_ID)).toMatchObject({ status: 'pending' });
+  expect(calls).toHaveLength(0);
+  expect((await hook(handle, { demo_mode: '0' })).status).toBe(200);
+  expect(calls).toHaveLength(1);
+
+  const t = setup();
+  t.deps.prodamus.allowDemo = true;
+  expect((await hook(makeHandler(t.deps), { demo_mode: '1' })).status).toBe(200);
+  expect((await t.repo.getPayment(PAY_ID))?.status).toBe('paid');
+});
+
+test('нарушение unique(prodamus_id) другим платежом → 200 и лог, не 500', async () => {
+  const other = '11111111-1111-4111-8111-111111111111';
+  const { repo, handle } = setup([pending(), pending({ id: other })]);
+  await hook(handle, { order_num: other, order_id: '555' });
+  const r = await hook(handle, { order_id: '555' });
+  expect(r.status).toBe(200);
+  expect(logged()).toContain('already used');
+  expect((await repo.getPayment(PAY_ID))?.status).toBe('pending');
+});
+
+test('несовпадение суммы логирует контекст для разбора', async () => {
+  const { handle } = setup();
+  await hook(handle, { sum: '900.00' });
+  expect(logged()).toMatch(/sum mismatch.*order_id=555.*sum=900\.00/s);
+});
+
+test('createPayment: не целая / неположительная сумма → ошибка, платёж не создан', async () => {
+  const { deps } = setup([]);
+  for (const a of [0, -5, 1.5, NaN]) await expect(createPayment(deps, 7, 'purchase', 'p1', a, 't')).rejects.toThrow();
+});

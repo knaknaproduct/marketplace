@@ -7,7 +7,8 @@ export type Deps = {
   botToken: string;
   now: () => number;
   adminIds: number[];
-  prodamus: { shopUrl: string; secret: string };
+  /** allowDemo: принимать платежи при demo_mode (только для тестовой покупки). */
+  prodamus: { shopUrl: string; secret: string; allowDemo?: boolean };
   /** https://t.me/<бот>/<app> */
   appLink: string;
   botWebhookSecret: string;

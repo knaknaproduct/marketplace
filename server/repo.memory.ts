@@ -147,7 +147,7 @@ export class MemoryRepo implements Repo {
     const p = this.payments.find((x) => x.id === id);
     if (!p || p.status !== 'pending') return null;
     // как unique(prodamus_id) в базе
-    if (this.payments.some((x) => x.prodamusId === prodamusId)) throw new Error('payments: duplicate prodamus_id');
+    if (this.payments.some((x) => x.prodamusId === prodamusId)) throw Object.assign(new Error('payments: duplicate prodamus_id'), { code: '23505' });
     p.status = 'paid';
     p.prodamusId = prodamusId;
     p.paidAt = now;
