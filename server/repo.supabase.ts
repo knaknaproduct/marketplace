@@ -67,6 +67,25 @@ function check<T>(res: { data: T; error: { message: string; code?: string } | nu
   return res.data;
 }
 
+const PAYMENT_COLS = 'id, user_id, kind, ref_id, amount, status, prodamus_id, paid_at, delivered_at';
+
+type PaymentDbRow = {
+  id: string; user_id: number; kind: Payment['kind']; ref_id: string; amount: number;
+  status: Payment['status']; prodamus_id: string | null; paid_at: number | null; delivered_at: number | null;
+};
+
+const toPayment = (r: PaymentDbRow): Payment => ({
+  id: r.id,
+  userId: r.user_id,
+  kind: r.kind,
+  refId: r.ref_id,
+  amount: r.amount,
+  status: r.status,
+  prodamusId: r.prodamus_id,
+  paidAt: r.paid_at,
+  deliveredAt: r.delivered_at,
+});
+
 type ProductDbRow = {
   id: string;
   author_id: number | null;
@@ -310,30 +329,48 @@ export class SupabaseRepo implements Repo {
     const rows = check(
       await this.db
         .from('payments')
-        .select('id, user_id, kind, ref_id, amount, status, prodamus_id, paid_at, delivered_at')
+        .select(PAYMENT_COLS)
         .eq('user_id', userId)
         .eq('kind', 'purchase')
         .eq('ref_id', productId)
         .eq('status', 'paid')
         .limit(1),
-    ) as {
-      id: string; user_id: number; kind: Payment['kind']; ref_id: string; amount: number;
-      status: Payment['status']; prodamus_id: string | null; paid_at: number | null; delivered_at: number | null;
-    }[];
-    const r = rows[0];
-    return r
-      ? {
-          id: r.id,
-          userId: r.user_id,
-          kind: r.kind,
-          refId: r.ref_id,
-          amount: r.amount,
-          status: r.status,
-          prodamusId: r.prodamus_id,
-          paidAt: r.paid_at,
-          deliveredAt: r.delivered_at,
-        }
-      : null;
+    ) as PaymentDbRow[];
+    return rows[0] ? toPayment(rows[0]) : null;
+  }
+
+  async createPayment(p: Payment): Promise<void> {
+    check(
+      await this.db.from('payments').insert({
+        id: p.id,
+        user_id: p.userId,
+        kind: p.kind,
+        ref_id: p.refId,
+        amount: p.amount,
+        status: p.status,
+        prodamus_id: p.prodamusId,
+        paid_at: p.paidAt,
+        delivered_at: p.deliveredAt,
+      }),
+    );
+  }
+
+  async getPayment(id: string): Promise<Payment | null> {
+    const r = check(await this.db.from('payments').select(PAYMENT_COLS).eq('id', id).maybeSingle()) as PaymentDbRow | null;
+    return r ? toPayment(r) : null;
+  }
+
+  /** Один UPDATE … WHERE status='pending' — гонка двух вебхуков даёт строку ровно одному. */
+  async markPaid(id: string, prodamusId: string, now: number): Promise<Payment | null> {
+    const rows = check(
+      await this.db
+        .from('payments')
+        .update({ status: 'paid', prodamus_id: prodamusId, paid_at: now })
+        .eq('id', id)
+        .eq('status', 'pending')
+        .select(PAYMENT_COLS),
+    ) as PaymentDbRow[];
+    return rows[0] ? toPayment(rows[0]) : null;
   }
 
   async getPromoLink(code: string): Promise<PromoLink | null> {

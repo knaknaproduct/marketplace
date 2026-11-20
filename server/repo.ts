@@ -50,6 +50,12 @@ export interface Repo {
   /** Оплаченная покупка товара (kind='purchase', refId=productId, status='paid'). */
   paidPurchase(userId: number, productId: string): Promise<Payment | null>;
 
+  /** Новый платёж (обычно pending). */
+  createPayment(p: Payment): Promise<void>;
+  getPayment(id: string): Promise<Payment | null>;
+  /** Атомарно pending → paid (prodamus_id, paid_at); null, если платежа нет или он уже не pending. */
+  markPaid(id: string, prodamusId: string, now: number): Promise<Payment | null>;
+
   // --- Кабинет автора ---
   getPromoLink(code: string): Promise<PromoLink | null>;
   createProduct(row: ProductRow): Promise<ProductRow>;

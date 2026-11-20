@@ -5,6 +5,7 @@ import { addEvent, addReport, favorites, setFavorite } from './routes/engagement
 import { home, productPage, products } from './routes/catalog';
 import { authorRoute, serveImage } from './routes/author';
 import { me, sourceOf } from './routes/me';
+import { payWebhook } from './routes/webhooks';
 
 /** Пути, не требующие x-init-data. */
 const PUBLIC = [/^health$/, /^img\/.+/, /^pay\/webhook$/, /^bot\/webhook$/, /^cron$/];
@@ -33,6 +34,7 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
       const path = route.join('/');
       if (req.method === 'GET' && path === 'health') return json(200, { ok: true });
       if (req.method === 'GET' && route[0] === 'img') return await serveImage(deps, route.slice(1).join('/'));
+      if (path === 'pay/webhook') return await payWebhook(req, deps);
       if (PUBLIC.some((re) => re.test(path))) throw new HttpError(404, 'Не найдено');
 
       const ctx = await authenticate(req, deps);

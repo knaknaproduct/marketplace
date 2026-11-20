@@ -133,6 +133,27 @@ export class MemoryRepo implements Repo {
     return p ? { ...p } : null;
   }
 
+  async createPayment(p: Payment): Promise<void> {
+    if (this.payments.some((x) => x.id === p.id)) throw new Error('payments: duplicate id');
+    this.payments.push({ ...p });
+  }
+
+  async getPayment(id: string): Promise<Payment | null> {
+    const p = this.payments.find((x) => x.id === id);
+    return p ? { ...p } : null;
+  }
+
+  async markPaid(id: string, prodamusId: string, now: number): Promise<Payment | null> {
+    const p = this.payments.find((x) => x.id === id);
+    if (!p || p.status !== 'pending') return null;
+    // как unique(prodamus_id) в базе
+    if (this.payments.some((x) => x.prodamusId === prodamusId)) throw new Error('payments: duplicate prodamus_id');
+    p.status = 'paid';
+    p.prodamusId = prodamusId;
+    p.paidAt = now;
+    return { ...p };
+  }
+
   async getPromoLink(code: string): Promise<PromoLink | null> {
     const l = this.promoLinks.get(code);
     return l ? { ...l } : null;
