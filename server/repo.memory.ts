@@ -98,6 +98,33 @@ export class MemoryRepo implements Repo {
     return this.collections.map((c) => ({ ...c, productIds: [...c.productIds] }));
   }
 
+  async getPromotion(id: string): Promise<Promotion | null> {
+    const p = this.promotions.find((x) => x.id === id);
+    return p ? { ...p } : null;
+  }
+
+  async createPromotion(p: Promotion): Promise<void> {
+    this.promotions.push({ ...p });
+  }
+
+  async setPromotionWindow(id: string, startsAt: number, endsAt: number): Promise<void> {
+    const p = this.promotions.find((x) => x.id === id);
+    if (p) Object.assign(p, { startsAt, endsAt });
+  }
+
+  async promotionsOverlapping(type: Promotion['type'], sectionId: string | null, from: number, to: number): Promise<Promotion[]> {
+    return this.promotions
+      .filter((x) => {
+        if (x.type !== type || x.startsAt === null || x.endsAt === null || !(x.startsAt < to && x.endsAt > from)) return false;
+        return type !== 'top' || (this.products.get(x.productId)?.sectionId ?? null) === sectionId;
+      })
+      .map((x) => ({ ...x }));
+  }
+
+  async listAuthorPromotions(authorId: number): Promise<Promotion[]> {
+    return this.promotions.filter((x) => this.products.get(x.productId)?.authorId === authorId).map((x) => ({ ...x }));
+  }
+
   async activePromotions(now: number): Promise<Promotion[]> {
     return this.promotions
       .filter((x) => x.endsAt !== null && x.endsAt > now && (x.startsAt === null || x.startsAt <= now))

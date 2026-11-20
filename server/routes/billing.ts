@@ -4,6 +4,48 @@ import type { Deps } from '../deps';
 import { HttpError, json, UUID } from '../http';
 import { paymentLink } from '../prodamus';
 import { isVisible } from '../visibility';
+import { freeFrom } from '../promotions';
+import type { Promotion } from '../../shared/types';
+
+const PROMO_TYPES: Promotion['type'][] = ['top', 'banner', 'mailing'];
+
+/** Свой и видимый сейчас товар, иначе 400. */
+async function ownVisibleProduct(ctx: Ctx, deps: Deps, productId: unknown) {
+  if (typeof productId !== 'string' || !UUID.test(productId)) throw new HttpError(400, 'productId: нужен id товара');
+  const product = await deps.repo.getProduct(productId);
+  if (!product || product.authorId !== ctx.user.id) throw new HttpError(400, 'Продвигать можно только свой товар');
+  const author = await deps.repo.getAuthor(ctx.user.id);
+  if (!isVisible(product, author, ctx.now)) throw new HttpError(400, 'Товар сейчас не виден в каталоге');
+  return product;
+}
+
+/** GET /api/author/promotions/offer?productId= → условия и ближайшая свободная дата по каждому виду. */
+export async function promotionOffer(ctx: Ctx, deps: Deps, params: URLSearchParams): Promise<Response> {
+  const product = await ownVisibleProduct(ctx, deps, params.get('productId'));
+  const out = [];
+  for (const type of PROMO_TYPES) {
+    const t = await deps.repo.getTariff(type);
+    if (!t) continue;
+    out.push({ type, title: t.title, price: t.price, days: t.days, freeFrom: await freeFrom(deps, type, product.sectionId, t.days, ctx.now) });
+  }
+  return json(200, out);
+}
+
+/** POST /api/author/promotions { productId, type } → { url }; окно ставится при оплате. */
+export async function buyPromotion(ctx: Ctx, deps: Deps, b: Record<string, unknown>): Promise<Response> {
+  const type = PROMO_TYPES.find((x) => x === b.type);
+  if (!type) throw new HttpError(400, 'type: top, banner или mailing');
+  const product = await ownVisibleProduct(ctx, deps, b.productId);
+  const tariff = await deps.repo.getTariff(type);
+  if (!tariff || tariff.price <= 0 || (type !== 'mailing' && tariff.days <= 0)) {
+    console.error('buyPromotion: тариф не настроен', type, tariff);
+    throw new HttpError(500, 'Продвижение временно недоступно');
+  }
+  const promotionId = crypto.randomUUID();
+  const { payment, url } = await createPayment(deps, ctx.user.id, 'promotion', promotionId, tariff.price, `${tariff.title}: ${product.title}`);
+  await deps.repo.createPromotion({ id: promotionId, productId: product.id, type, startsAt: null, endsAt: null, paymentId: payment.id });
+  return json(200, { url });
+}
 
 const PENDING_REUSE_SEC = 3600;
 

@@ -69,6 +69,12 @@ function check<T>(res: { data: T; error: { message: string; code?: string } | nu
 
 const PAYMENT_COLS = 'id, user_id, kind, ref_id, amount, status, prodamus_id, paid_at, delivered_at';
 
+const PROMO_COLS = 'id, product_id, type, starts_at, ends_at, payment_id';
+type PromoDbRow = { id: string; product_id: string; type: Promotion['type']; starts_at: number | null; ends_at: number | null; payment_id: string | null };
+const toPromotion = (r: PromoDbRow): Promotion => ({
+  id: r.id, productId: r.product_id, type: r.type, startsAt: r.starts_at, endsAt: r.ends_at, paymentId: r.payment_id,
+});
+
 type PaymentDbRow = {
   id: string; user_id: number; kind: Payment['kind']; ref_id: string; amount: number;
   status: Payment['status']; prodamus_id: string | null; paid_at: number | null; delivered_at: number | null;
@@ -267,6 +273,41 @@ export class SupabaseRepo implements Repo {
       await this.db.from('collections').select('id, title, description, sort, product_ids').order('sort'),
     ) as { id: string; title: string; description: string; sort: number; product_ids: string[] }[];
     return rows.map((r) => ({ id: r.id, title: r.title, description: r.description, sort: r.sort, productIds: r.product_ids }));
+  }
+
+  async getPromotion(id: string): Promise<Promotion | null> {
+    const r = check(await this.db.from('promotions').select(PROMO_COLS).eq('id', id).maybeSingle()) as PromoDbRow | null;
+    return r ? toPromotion(r) : null;
+  }
+
+  async createPromotion(p: Promotion): Promise<void> {
+    check(await this.db.from('promotions').insert({
+      id: p.id, product_id: p.productId, type: p.type, starts_at: p.startsAt, ends_at: p.endsAt, payment_id: p.paymentId,
+    }));
+  }
+
+  async setPromotionWindow(id: string, startsAt: number, endsAt: number): Promise<void> {
+    check(await this.db.from('promotions').update({ starts_at: startsAt, ends_at: endsAt }).eq('id', id));
+  }
+
+  async promotionsOverlapping(type: Promotion['type'], sectionId: string | null, from: number, to: number): Promise<Promotion[]> {
+    // Один запрос: inner join на products для раздела товара (только у top).
+    let q = this.db
+      .from('promotions')
+      .select(`${PROMO_COLS}, products!inner(section_id)`)
+      .eq('type', type)
+      .not('starts_at', 'is', null)
+      .lt('starts_at', to)
+      .gt('ends_at', from);
+    if (type === 'top') q = sectionId === null ? q.is('products.section_id', null) : q.eq('products.section_id', sectionId);
+    return (check(await q) as unknown as PromoDbRow[]).map(toPromotion);
+  }
+
+  async listAuthorPromotions(authorId: number): Promise<Promotion[]> {
+    const rows = check(
+      await this.db.from('promotions').select(`${PROMO_COLS}, products!inner(author_id)`).eq('products.author_id', authorId),
+    ) as unknown as PromoDbRow[];
+    return rows.map(toPromotion);
   }
 
   async activePromotions(now: number): Promise<Promotion[]> {

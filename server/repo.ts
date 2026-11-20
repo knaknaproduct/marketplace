@@ -42,6 +42,19 @@ export interface Repo {
   getProduct(id: string): Promise<ProductRow | null>;
   listSections(): Promise<Section[]>;
   listCollections(): Promise<Collection[]>;
+  /** Промо по id; null, если нет. */
+  getPromotion(id: string): Promise<Promotion | null>;
+  /** Новое продвижение (при оплате ещё без окна). */
+  createPromotion(p: Promotion): Promise<void>;
+  /** Задаёт окно показа продвижения. */
+  setPromotionWindow(id: string, startsAt: number, endsAt: number): Promise<void>;
+  /**
+   * Продвижения типа type с окном, пересекающим [from, to): startsAt < to и endsAt > from; без окна не входят.
+   * top — только товары раздела sectionId (null — товары без раздела), остальные типы — все.
+   */
+  promotionsOverlapping(type: Promotion['type'], sectionId: string | null, from: number, to: number): Promise<Promotion[]>;
+  /** Продвижения товаров автора (с окнами и без), новые первыми не гарантируются — сортирует вызывающий. */
+  listAuthorPromotions(authorId: number): Promise<Promotion[]>;
   /** Промо с началом ≤ now < конец (startsAt null — с самого начала). */
   activePromotions(now: number): Promise<Promotion[]>;
   addEvent(productId: string, userId: number, type: EventType, at: number): Promise<void>;

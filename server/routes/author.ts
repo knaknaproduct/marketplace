@@ -2,7 +2,7 @@ import type { Ctx } from '../auth';
 import type { Deps } from '../deps';
 import { bad, body, HttpError, json, str, UUID } from '../http';
 import type { AuthorRow, ProductRow } from '../repo';
-import { subscribe } from './billing';
+import { buyPromotion, promotionOffer, subscribe } from './billing';
 import { toPublicProduct } from './catalog';
 import { toAuthorProfile } from './me';
 import { httpsUrl, parseProductInput, type ProductInput } from './author.validate';
@@ -163,11 +163,18 @@ export async function authorRoute(ctx: Ctx, deps: Deps, req: Request, route: str
 
   const known =
     (route.length === 2 && ((a === 'products' && (m === 'GET' || m === 'POST')) || (a === 'stats' && m === 'GET') || (a === 'subscription' && m === 'POST'))) ||
+    (route.length === 2 && a === 'promotions' && (m === 'GET' || m === 'POST')) ||
+    (route.length === 3 && a === 'promotions' && id === 'offer' && m === 'GET') ||
     (route.length === 3 && a === 'products' && (m === 'PATCH' || m === 'DELETE'));
   if (!known) throw notFound();
   if (!(await deps.repo.getAuthor(ctx.user.id))) throw new HttpError(403, 'Сначала станьте автором');
 
   if (a === 'subscription') return subscribe(ctx, deps);
+  if (a === 'promotions') {
+    if (id === 'offer') return promotionOffer(ctx, deps, new URL(req.url).searchParams);
+    if (m === 'POST') return buyPromotion(ctx, deps, await body(req));
+    return json(200, await deps.repo.listAuthorPromotions(ctx.user.id));
+  }
   if (a === 'stats') return stats(ctx, deps, new URL(req.url).searchParams);
   if (route.length === 2) {
     if (m === 'POST') return createProduct(ctx, deps, req);
