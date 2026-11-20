@@ -21,7 +21,17 @@ function devInitData(): string {
 }
 
 export function devApi(): Plugin {
-  const bot = {} as Bot; // реальный бот — Task 3; уведомления будут писаться в консоль
+  // Уведомления бота в dev не уходят в Telegram, а пишутся в консоль.
+  const bot: Bot = {
+    sendMessage: async (chatId, text, button) => {
+      console.log('[dev bot] message', chatId, text, button ?? '');
+      return 'ok';
+    },
+    sendFiles: async (chatId, fileIds, caption) => {
+      console.log('[dev bot] files', chatId, fileIds, caption);
+      return 'ok';
+    },
+  };
   const handle = makeHandler({
     repo: new MemoryRepo(),
     bot,

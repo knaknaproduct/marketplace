@@ -1,9 +1,10 @@
+import { FakeBot } from '../helpers';
 import { makeHandler } from '../../server/handler';
 import { MemoryRepo } from '../../server/repo.memory';
 
 const handle = makeHandler({
   repo: new MemoryRepo(),
-  bot: {},
+  bot: new FakeBot(),
   botToken: 't',
   now: () => 0,
   adminIds: [],

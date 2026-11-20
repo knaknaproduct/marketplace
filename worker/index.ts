@@ -1,5 +1,5 @@
 import type { Fetcher } from '@cloudflare/workers-types';
-import type { Bot } from '../server/bot';
+import { telegramBot } from '../server/bot';
 import { parseAdminIds, type Deps } from '../server/deps';
 import { makeHandler } from '../server/handler';
 import { MemoryRepo } from '../server/repo.memory';
@@ -19,12 +19,12 @@ export interface Env {
 
 let handler: ((req: Request) => Promise<Response>) | undefined;
 
-/** Собирается один раз на изолят. Реальные Repo/Bot подключаются в Task 2–3. */
+/** Собирается один раз на изолят. Реальный Repo подключается позже. */
 function getHandler(env: Env) {
   if (!handler) {
     const deps: Deps = {
       repo: new MemoryRepo(),
-      bot: {} as Bot,
+      bot: telegramBot(env.BOT_TOKEN),
       botToken: env.BOT_TOKEN,
       now: () => Math.floor(Date.now() / 1000),
       adminIds: parseAdminIds(env.ADMIN_IDS),

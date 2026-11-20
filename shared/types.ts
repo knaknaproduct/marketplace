@@ -99,3 +99,12 @@ export type Broadcast = {
   cursor: number;
   status: 'running' | 'done';
 };
+
+/** Ответ GET /api/me. */
+export type Me = {
+  id: number;
+  name: string;
+  isAdmin: boolean;
+  author: AuthorProfile | null;
+  startProduct: string | null;
+};
