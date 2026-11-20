@@ -57,7 +57,11 @@ export async function applyPaid(
   try {
     await handlers[paid.kind](deps, paid);
   } catch (e) {
-    console.error(`payment ${paid.id} (${paid.kind}) paid, but handler failed`, e);
+    // Платёж уже paid, повтор вебхука даст 'duplicate' — без алерта сбой никто не увидит.
+    await alertAdmins(
+      deps,
+      `Оплачено, обработка не удалась: ${paid.kind}, платёж ${paid.id}, пользователь ${paid.userId}: ${e instanceof Error ? e.message : String(e)}`,
+    );
   }
   return 'applied';
 }

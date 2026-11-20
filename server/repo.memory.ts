@@ -286,6 +286,11 @@ export class MemoryRepo implements Repo {
     for (const f of d.favorites ?? []) this.favorites.add(`${f.userId}:${f.productId}`);
   }
 
+  /** Только для тестов: подменить тариф. */
+  setTariff(t: Tariff): void {
+    this.tariffs = this.tariffs.filter((x) => x.code !== t.code).concat({ ...t });
+  }
+
   /** Записанные события (для проверок в тестах). */
   events(): { productId: string; userId: number; type: EventType; at: number }[] {
     return this.eventLog.map((e) => ({ ...e }));

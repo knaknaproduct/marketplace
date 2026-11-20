@@ -118,3 +118,41 @@ test('сбой sendMessage автору не бросает из обработ�
   expect(await paidUntilOf(s)).toBe(NOW + 30 * DAY);
   err.mockRestore();
 });
+
+test('обработчик упал после оплаты (нет тарифа sub) → алерт админам, applyPaid applied', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, null, null));
+  const { url } = (await (await s.call('POST', '/author/subscription')).json()) as { url: string };
+  const orderId = new URL(url).searchParams.get('order_id')!;
+  s.repo.setTariff({ code: 'sub', title: 'Подписка автора', price: 500, days: 0, slots: null });
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  expect(await applyPaid(s.deps, orderId, 'pr1', NOW)).toBe('applied');
+  err.mockRestore();
+  expect(await paidUntilOf(s)).toBeNull();
+  expect(s.bot.calls).toHaveLength(1);
+  expect(s.bot.calls[0]).toMatchObject({ kind: 'message', chatId: ADMIN });
+  const text = (s.bot.calls[0] as any).text as string;
+  expect(text).toContain(`Оплачено, обработка не удалась: subscription, платёж ${orderId}, пользователь ${U}`);
+  expect(await applyPaid(s.deps, orderId, 'pr1', NOW)).toBe('duplicate');
+});
+
+test('extendAuthorPaid бросает → алерт админам с текстом ошибки', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, null, null));
+  s.repo.extendAuthorPaid = async () => { throw new Error('db down'); };
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await s.subscribe();
+  err.mockRestore();
+  expect((s.bot.calls[0] as any).text).toMatch(/db down$/);
+  expect(s.bot.calls[0]).toMatchObject({ chatId: ADMIN });
+});
+
+test('тариф изменили между ссылкой и оплатой → дни из тарифа на момент вебхука', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, null, null));
+  const { url } = (await (await s.call('POST', '/author/subscription')).json()) as { url: string };
+  const orderId = new URL(url).searchParams.get('order_id')!;
+  s.repo.setTariff({ code: 'sub', title: 'Подписка автора', price: 500, days: 60, slots: null });
+  await applyPaid(s.deps, orderId, 'pr1', NOW);
+  expect(await paidUntilOf(s)).toBe(NOW + 60 * DAY);
+});
