@@ -52,3 +52,27 @@ test('sendFiles: несколько → sendMediaGroup, подпись на пе
     { type: 'document', media: 'b' },
   ]);
 });
+
+test('sendFiles: 11 файлов → группа из 10 и sendDocument, подпись только на первом', async () => {
+  const ids = Array.from({ length: 11 }, (_, i) => 'f' + i);
+  expect(await telegramBot('T').sendFiles(1, ids, 'cap')).toBe('ok');
+  expect(reqs.map((r) => r.url.split('/').pop())).toEqual(['sendMediaGroup', 'sendDocument']);
+  expect(reqs[0].body.media).toHaveLength(10);
+  expect(reqs[0].body.media[0].caption).toBe('cap');
+  expect(reqs[1].body).toEqual({ chat_id: 1, document: 'f10' });
+});
+
+test('sendFiles: 21 файл → 10+10+1, blocked прерывает отправку', async () => {
+  const ids = Array.from({ length: 21 }, (_, i) => 'f' + i);
+  await telegramBot('T').sendFiles(1, ids, 'cap');
+  expect(reqs.map((r) => r.body.media?.length ?? 1)).toEqual([10, 10, 1]);
+  reqs.length = 0;
+  responder = () => ({ status: 403, body: { description: 'Forbidden' } });
+  expect(await telegramBot('T').sendFiles(1, ids, 'cap')).toBe('blocked');
+  expect(reqs).toHaveLength(1);
+});
+
+test('sendFiles: подпись обрезается до 1024', async () => {
+  await telegramBot('T').sendFiles(1, ['a', 'b'], 'я'.repeat(2000));
+  expect([...reqs[0].body.media[0].caption]).toHaveLength(1024);
+});

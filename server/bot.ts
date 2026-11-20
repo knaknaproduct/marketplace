@@ -33,12 +33,20 @@ export function telegramBot(token: string): Bot {
         ...(button && { reply_markup: { inline_keyboard: [[{ text: button.text, web_app: { url: button.url } }]] } }),
       }),
     async sendFiles(chatId, fileIds, caption) {
-      if (fileIds.length === 0) return 'ok';
-      if (fileIds.length === 1) return call('sendDocument', { chat_id: chatId, document: fileIds[0], caption });
-      return call('sendMediaGroup', {
-        chat_id: chatId,
-        media: fileIds.map((id, i) => ({ type: 'document', media: id, ...(i === 0 && { caption }) })),
-      });
+      const cap = [...caption].slice(0, 1024).join(''); // лимит подписи Telegram — 1024 символа
+      for (let i = 0; i < fileIds.length; i += 10) {
+        const chunk = fileIds.slice(i, i + 10); // sendMediaGroup принимает 2–10 элементов
+        const withCaption = i === 0 ? { caption: cap } : {};
+        const r =
+          chunk.length === 1
+            ? await call('sendDocument', { chat_id: chatId, document: chunk[0], ...withCaption })
+            : await call('sendMediaGroup', {
+                chat_id: chatId,
+                media: chunk.map((id, j) => ({ type: 'document', media: id, ...(j === 0 && withCaption) })),
+              });
+        if (r === 'blocked') return 'blocked';
+      }
+      return 'ok';
     },
   };
 }

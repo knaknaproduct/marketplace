@@ -14,6 +14,7 @@ export class MemoryRepo implements Repo {
   private favorites = new Set<string>(); // `${userId}:${productId}`, порядок вставки = порядок добавления
   private reports: Report[] = [];
   private payments: Payment[] = [];
+  private paymentCreatedAt = new Map<string, number>();
   private promoLinks = new Map<string, PromoLink>();
   private images = new Map<string, { bytes: Uint8Array; contentType: string }>();
   private eventLog: { productId: string; userId: number; type: EventType; at: number }[] = [];
@@ -133,9 +134,36 @@ export class MemoryRepo implements Repo {
     return p ? { ...p } : null;
   }
 
+  async pendingPurchase(userId: number, productId: string, since: number): Promise<Payment | null> {
+    const p = this.payments
+      .filter(
+        (x) => x.userId === userId && x.kind === 'purchase' && x.refId === productId && x.status === 'pending' &&
+          (this.paymentCreatedAt.get(x.id) ?? 0) >= since,
+      )
+      .sort((a, b) => (this.paymentCreatedAt.get(b.id) ?? 0) - (this.paymentCreatedAt.get(a.id) ?? 0))[0];
+    return p ? { ...p } : null;
+  }
+
+  async listPurchases(userId: number): Promise<Payment[]> {
+    return this.payments
+      .filter((x) => x.userId === userId && x.kind === 'purchase' && x.status === 'paid')
+      .sort((a, b) => (b.paidAt ?? 0) - (a.paidAt ?? 0))
+      .map((x) => ({ ...x }));
+  }
+
+  async undeliveredPurchases(userId: number): Promise<Payment[]> {
+    return (await this.listPurchases(userId)).filter((x) => x.deliveredAt === null);
+  }
+
+  async setDelivered(paymentId: string, at: number): Promise<void> {
+    const p = this.payments.find((x) => x.id === paymentId);
+    if (p) p.deliveredAt = at;
+  }
+
   async createPayment(p: Payment): Promise<void> {
     if (this.payments.some((x) => x.id === p.id)) throw new Error('payments: duplicate id');
     this.payments.push({ ...p });
+    this.paymentCreatedAt.set(p.id, this.now());
   }
 
   async getPayment(id: string): Promise<Payment | null> {
@@ -225,7 +253,10 @@ export class MemoryRepo implements Repo {
     this.sections.push(...(d.sections ?? []));
     this.collections.push(...(d.collections ?? []));
     this.promotions.push(...(d.promotions ?? []));
-    this.payments.push(...(d.payments ?? []));
+    for (const p of d.payments ?? []) {
+      this.payments.push({ ...p });
+      this.paymentCreatedAt.set(p.id, this.now());
+    }
     for (const l of d.promoLinks ?? []) this.promoLinks.set(l.code, { ...l });
     for (const f of d.favorites ?? []) this.favorites.add(`${f.userId}:${f.productId}`);
   }

@@ -1,13 +1,16 @@
 // Единственное место побочных эффектов оплаты.
 import type { Payment } from '../shared/types';
 import type { Deps } from './deps';
+import { alertNoFiles, deliverPurchase } from './delivery';
 import { UUID } from './http';
 
 export type PaymentHandler = (deps: Deps, p: Payment) => Promise<void>;
 
-/** Реестр обработчиков по виду платежа; Task 8–11 подставляют реальные. */
+/** Реестр обработчиков по виду платежа; purchase — здесь, остальные подставляют Task 9–11. */
 export const handlers: Record<Payment['kind'], PaymentHandler> = {
-  purchase: async () => {},
+  purchase: async (deps, p) => {
+    if ((await deliverPurchase(deps, p)) === 'no_files') await alertNoFiles(deps, p);
+  },
   subscription: async () => {},
   promotion: async () => {},
   service: async () => {},

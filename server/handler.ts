@@ -4,8 +4,9 @@ import { body, HttpError, json, routeOf } from './http';
 import { addEvent, addReport, favorites, setFavorite } from './routes/engagement';
 import { home, productPage, products } from './routes/catalog';
 import { authorRoute, serveImage } from './routes/author';
-import { me, sourceOf } from './routes/me';
-import { payWebhook } from './routes/webhooks';
+import { me, purchases, resend, sourceOf } from './routes/me';
+import { buy } from './routes/billing';
+import { payWebhook, botWebhook } from './routes/webhooks';
 
 /** Пути, не требующие x-init-data. */
 const PUBLIC = [/^health$/, /^img\/.+/, /^pay\/webhook$/, /^bot\/webhook$/, /^cron$/];
@@ -35,6 +36,7 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
       if (req.method === 'GET' && path === 'health') return json(200, { ok: true });
       if (req.method === 'GET' && route[0] === 'img') return await serveImage(deps, route.slice(1).join('/'));
       if (path === 'pay/webhook') return await payWebhook(req, deps);
+      if (path === 'bot/webhook') return await botWebhook(req, deps);
       if (PUBLIC.some((re) => re.test(path))) throw new HttpError(404, 'Не найдено');
 
       const ctx = await authenticate(req, deps);
@@ -42,6 +44,9 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
       if (req.method === 'GET' && path === 'home') return await home(ctx, deps);
       if (req.method === 'GET' && path === 'products') return await products(ctx, deps, new URL(req.url).searchParams);
       if (req.method === 'GET' && route[0] === 'products' && route.length === 2) return await productPage(ctx, deps, route[1]);
+      if (req.method === 'POST' && route[0] === 'products' && route.length === 3 && route[2] === 'buy') return await buy(ctx, deps, route[1]);
+      if (req.method === 'GET' && path === 'purchases') return await purchases(ctx, deps);
+      if (req.method === 'POST' && route[0] === 'purchases' && route.length === 3 && route[2] === 'resend') return await resend(ctx, deps, route[1]);
       if (route[0] === 'favorites') {
         if (req.method === 'GET' && route.length === 1) return await favorites(ctx, deps);
         if ((req.method === 'PUT' || req.method === 'DELETE') && route.length === 2) {

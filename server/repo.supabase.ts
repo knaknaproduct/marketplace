@@ -339,6 +339,53 @@ export class SupabaseRepo implements Repo {
     return rows[0] ? toPayment(rows[0]) : null;
   }
 
+  async pendingPurchase(userId: number, productId: string, since: number): Promise<Payment | null> {
+    const rows = check(
+      await this.db
+        .from('payments')
+        .select(PAYMENT_COLS)
+        .eq('user_id', userId)
+        .eq('kind', 'purchase')
+        .eq('ref_id', productId)
+        .eq('status', 'pending')
+        .gte('created_at', since)
+        .order('created_at', { ascending: false })
+        .limit(1),
+    ) as PaymentDbRow[];
+    return rows[0] ? toPayment(rows[0]) : null;
+  }
+
+  async listPurchases(userId: number): Promise<Payment[]> {
+    const rows = check(
+      await this.db
+        .from('payments')
+        .select(PAYMENT_COLS)
+        .eq('user_id', userId)
+        .eq('kind', 'purchase')
+        .eq('status', 'paid')
+        .order('paid_at', { ascending: false }),
+    ) as PaymentDbRow[];
+    return rows.map(toPayment);
+  }
+
+  async undeliveredPurchases(userId: number): Promise<Payment[]> {
+    const rows = check(
+      await this.db
+        .from('payments')
+        .select(PAYMENT_COLS)
+        .eq('user_id', userId)
+        .eq('kind', 'purchase')
+        .eq('status', 'paid')
+        .is('delivered_at', null)
+        .order('paid_at', { ascending: true }),
+    ) as PaymentDbRow[];
+    return rows.map(toPayment);
+  }
+
+  async setDelivered(paymentId: string, at: number): Promise<void> {
+    check(await this.db.from('payments').update({ delivered_at: at }).eq('id', paymentId));
+  }
+
   async createPayment(p: Payment): Promise<void> {
     check(
       await this.db.from('payments').insert({

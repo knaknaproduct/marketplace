@@ -50,6 +50,14 @@ export interface Repo {
   /** Оплаченная покупка товара (kind='purchase', refId=productId, status='paid'). */
   paidPurchase(userId: number, productId: string): Promise<Payment | null>;
 
+  /** Свежий неоплаченный платёж за товар (создан не раньше since), новейший; null — нет. */
+  pendingPurchase(userId: number, productId: string, since: number): Promise<Payment | null>;
+  /** Оплаченные покупки пользователя (kind='purchase'), новые первыми. */
+  listPurchases(userId: number): Promise<Payment[]>;
+  /** Оплаченные покупки, файлы по которым ещё не доставлены (delivered_at null). */
+  undeliveredPurchases(userId: number): Promise<Payment[]>;
+  setDelivered(paymentId: string, at: number): Promise<void>;
+
   /** Новый платёж (обычно pending). */
   createPayment(p: Payment): Promise<void>;
   getPayment(id: string): Promise<Payment | null>;
