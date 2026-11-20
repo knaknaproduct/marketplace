@@ -1,6 +1,7 @@
 import { verifyInitData, type Ctx } from './auth';
 import type { Deps } from './deps';
 import { HttpError, json, routeOf } from './http';
+import { home, productPage, products } from './routes/catalog';
 import { me, sourceOf } from './routes/me';
 
 /** Пути, не требующие x-init-data. */
@@ -33,6 +34,9 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
 
       const ctx = await authenticate(req, deps);
       if (req.method === 'GET' && path === 'me') return await me(ctx, deps);
+      if (req.method === 'GET' && path === 'home') return await home(ctx, deps);
+      if (req.method === 'GET' && path === 'products') return await products(ctx, deps, new URL(req.url).searchParams);
+      if (req.method === 'GET' && route[0] === 'products' && route.length === 2) return await productPage(ctx, deps, route[1]);
       throw new HttpError(404, 'Не найдено');
     } catch (e) {
       if (e instanceof HttpError) return json(e.status, { error: e.message });

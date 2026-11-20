@@ -1,10 +1,13 @@
-import type { AuthorProfile, Product, User } from '../shared/types';
+import type { AuthorProfile, Collection, EventType, Format, Payment, Product, Promotion, Section, User } from '../shared/types';
 
 /** Серверная строка автора: добавляет служебные курсоры напоминаний. */
 export type AuthorRow = AuthorProfile & { remindedFor: number | null; expiredNotifiedFor: number | null };
 
 /** Серверная строка товара: поля, которые клиенту не отдаются. */
 export type ProductRow = Product & { fileIds: string[]; discountPending: boolean };
+
+/** Фильтры каталога; видимость (опубликован + активный автор) применяется всегда. */
+export type ProductFilter = { sectionId?: string; q?: string; format?: Format; minPrice?: number; maxPrice?: number };
 
 export interface Repo {
   /** Создаёт пользователя или обновляет name/username; существующему `source` не меняет. */
@@ -13,4 +16,17 @@ export interface Repo {
   setBotBlocked(id: number, blocked: boolean): Promise<void>;
   getAuthor(userId: number): Promise<AuthorRow | null>;
   upsertAuthor(a: AuthorRow): Promise<void>;
+
+  /** Только видимые товары (см. visibility.ts), порядок не определён — сортирует вызывающий. */
+  listVisibleProducts(f: ProductFilter, now: number): Promise<ProductRow[]>;
+  /** Товар независимо от видимости. */
+  getProduct(id: string): Promise<ProductRow | null>;
+  listSections(): Promise<Section[]>;
+  listCollections(): Promise<Collection[]>;
+  /** Промо с началом ≤ now < конец (startsAt null — с самого начала). */
+  activePromotions(now: number): Promise<Promotion[]>;
+  addEvent(productId: string, userId: number, type: EventType, at: number): Promise<void>;
+  isFavorite(userId: number, productId: string): Promise<boolean>;
+  /** Оплаченная покупка товара (kind='purchase', refId=productId, status='paid'). */
+  paidPurchase(userId: number, productId: string): Promise<Payment | null>;
 }

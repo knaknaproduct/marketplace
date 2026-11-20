@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { User } from '../shared/types';
-import type { AuthorRow, Repo } from './repo';
+import type { Collection, EventType, Format, Payment, Product, Promotion, Section, User } from '../shared/types';
+import type { AuthorRow, ProductFilter, ProductRow, Repo } from './repo';
 
 type UserDbRow = {
   id: number;
@@ -67,8 +67,55 @@ function check<T>(res: { data: T; error: { message: string; code?: string } | nu
   return res.data;
 }
 
-// Предикат видимости товара для SQL-фильтров следующих задач (то же правило, что isVisible):
-// `status='published' and (author_id is null or greatest(coalesce(trial_until,0), coalesce(paid_until,0)) > :now)`.
+type ProductDbRow = {
+  id: string;
+  author_id: number | null;
+  section_id: string | null;
+  title: string;
+  summary: string;
+  description: string;
+  cover_url: string | null;
+  preview_urls: string[];
+  price: number;
+  old_price: number | null;
+  format: Format;
+  kind: Product['kind'];
+  buy_url: string | null;
+  status: Product['status'];
+  file_ids: string[];
+  discount_pending: boolean;
+  created_at: number;
+};
+
+const toProductRow = (r: ProductDbRow): ProductRow => ({
+  id: r.id,
+  authorId: r.author_id,
+  sectionId: r.section_id,
+  title: r.title,
+  summary: r.summary,
+  description: r.description,
+  coverUrl: r.cover_url,
+  previewUrls: r.preview_urls,
+  price: r.price,
+  oldPrice: r.old_price,
+  format: r.format,
+  kind: r.kind,
+  buyUrl: r.buy_url,
+  status: r.status,
+  fileIds: r.file_ids,
+  discountPending: r.discount_pending,
+  createdAt: r.created_at,
+});
+
+/** `%`, `_`, `\` в LIKE-шаблоне — обычные символы, затем значение в кавычках для or-фильтра PostgREST. */
+const likeArg = (q: string): string => {
+  const like = `%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+  return `"${like.replace(/[\\"]/g, (c) => '\\' + c)}"`;
+};
+
+// Правило видимости товара живёт в одном месте — SQL-функции visible_products(now)
+// (supabase/migrations/0003_visible_products.sql), синхронно с server/visibility.ts.
+// Любой запрос «видимых товаров» обязан идти через неё.
 
 export class SupabaseRepo implements Repo {
   private db: SupabaseClient;
@@ -115,5 +162,91 @@ export class SupabaseRepo implements Repo {
 
   async upsertAuthor(a: AuthorRow): Promise<void> {
     check(await this.db.from('authors').upsert(fromAuthor(a), { onConflict: 'user_id' }));
+  }
+
+  async listVisibleProducts(f: ProductFilter, now: number): Promise<ProductRow[]> {
+    let q = this.db.rpc('visible_products', { p_now: now });
+    if (f.sectionId !== undefined) q = q.eq('section_id', f.sectionId);
+    if (f.format !== undefined) q = q.eq('format', f.format);
+    if (f.minPrice !== undefined) q = q.gte('price', f.minPrice);
+    if (f.maxPrice !== undefined) q = q.lte('price', f.maxPrice);
+    if (f.q) q = q.or(`title.ilike.${likeArg(f.q)},summary.ilike.${likeArg(f.q)}`);
+    return (check(await q) as ProductDbRow[]).map(toProductRow);
+  }
+
+  async getProduct(id: string): Promise<ProductRow | null> {
+    const r = check(await this.db.from('products').select('*').eq('id', id).maybeSingle()) as ProductDbRow | null;
+    return r ? toProductRow(r) : null;
+  }
+
+  async listSections(): Promise<Section[]> {
+    const rows = check(await this.db.from('sections').select('id, title, emoji, sort').order('sort')) as Section[];
+    return rows.map((r) => ({ id: r.id, title: r.title, emoji: r.emoji, sort: r.sort }));
+  }
+
+  async listCollections(): Promise<Collection[]> {
+    const rows = check(
+      await this.db.from('collections').select('id, title, description, sort, product_ids').order('sort'),
+    ) as { id: string; title: string; description: string; sort: number; product_ids: string[] }[];
+    return rows.map((r) => ({ id: r.id, title: r.title, description: r.description, sort: r.sort, productIds: r.product_ids }));
+  }
+
+  async activePromotions(now: number): Promise<Promotion[]> {
+    const rows = check(
+      await this.db
+        .from('promotions')
+        .select('id, product_id, type, starts_at, ends_at, payment_id')
+        .gt('ends_at', now)
+        .or(`starts_at.is.null,starts_at.lte.${now}`),
+    ) as { id: string; product_id: string; type: Promotion['type']; starts_at: number | null; ends_at: number | null; payment_id: string | null }[];
+    return rows.map((r) => ({
+      id: r.id,
+      productId: r.product_id,
+      type: r.type,
+      startsAt: r.starts_at,
+      endsAt: r.ends_at,
+      paymentId: r.payment_id,
+    }));
+  }
+
+  async addEvent(productId: string, userId: number, type: EventType, at: number): Promise<void> {
+    check(await this.db.from('events').insert({ product_id: productId, user_id: userId, type, at }));
+  }
+
+  async isFavorite(userId: number, productId: string): Promise<boolean> {
+    const r = check(
+      await this.db.from('favorites').select('product_id').eq('user_id', userId).eq('product_id', productId).maybeSingle(),
+    );
+    return r !== null;
+  }
+
+  async paidPurchase(userId: number, productId: string): Promise<Payment | null> {
+    const rows = check(
+      await this.db
+        .from('payments')
+        .select('id, user_id, kind, ref_id, amount, status, prodamus_id, paid_at, delivered_at')
+        .eq('user_id', userId)
+        .eq('kind', 'purchase')
+        .eq('ref_id', productId)
+        .eq('status', 'paid')
+        .limit(1),
+    ) as {
+      id: string; user_id: number; kind: Payment['kind']; ref_id: string; amount: number;
+      status: Payment['status']; prodamus_id: string | null; paid_at: number | null; delivered_at: number | null;
+    }[];
+    const r = rows[0];
+    return r
+      ? {
+          id: r.id,
+          userId: r.user_id,
+          kind: r.kind,
+          refId: r.ref_id,
+          amount: r.amount,
+          status: r.status,
+          prodamusId: r.prodamus_id,
+          paidAt: r.paid_at,
+          deliveredAt: r.delivered_at,
+        }
+      : null;
   }
 }
