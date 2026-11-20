@@ -24,6 +24,17 @@ export async function createPayment(
   return { payment, url: await paymentLink(deps.prodamus, { orderId: payment.id, title, price: amount }) };
 }
 
+/** POST /api/author/subscription → { url } — оплата продления подписки автора (цена и срок из tariffs.sub). */
+export async function subscribe(ctx: Ctx, deps: Deps): Promise<Response> {
+  const tariff = await deps.repo.getTariff('sub');
+  if (!tariff || tariff.price <= 0 || tariff.days <= 0) {
+    console.error('subscribe: тариф sub не настроен', tariff);
+    throw new HttpError(500, 'Подписка временно недоступна');
+  }
+  const { url } = await createPayment(deps, ctx.user.id, 'subscription', String(ctx.user.id), tariff.price, tariff.title);
+  return json(200, { url });
+}
+
 /** POST /api/products/:id/buy → { url } — ссылка на оплату собственного товара. */
 export async function buy(ctx: Ctx, deps: Deps, productId: string): Promise<Response> {
   if (!UUID.test(productId)) throw new HttpError(404, 'Не найдено');

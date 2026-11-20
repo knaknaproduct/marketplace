@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Collection, EventType, Format, Payment, Product, PromoLink, Promotion, Report, Section, User } from '../shared/types';
+import type { Collection, EventType, Format, Payment, Product, PromoLink, Promotion, Report, Section, Tariff, User } from '../shared/types';
 import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type ProductStats, type Repo } from './repo';
 
 type UserDbRow = {
@@ -219,6 +219,19 @@ export class SupabaseRepo implements Repo {
 
   async upsertAuthor(a: AuthorRow): Promise<void> {
     check(await this.db.from('authors').upsert(fromAuthor(a), { onConflict: 'user_id' }));
+  }
+
+  async getTariff(code: Tariff['code']): Promise<Tariff | null> {
+    const r = check(
+      await this.db.from('tariffs').select('code, title, price, days, slots').eq('code', code).maybeSingle(),
+    ) as Tariff | null;
+    return r ? { code: r.code, title: r.title, price: Number(r.price), days: Number(r.days), slots: r.slots === null ? null : Number(r.slots) } : null;
+  }
+
+  async extendAuthorPaid(userId: number, days: number, now: number): Promise<number | null> {
+    // Атомарно в SQL (0008_extend_author_paid.sql): без чтения-изменения-записи в JS.
+    const v = check(await this.db.rpc('extend_author_paid', { p_user: userId, p_days: days, p_now: now })) as number | string | null;
+    return v === null ? null : Number(v);
   }
 
   async listVisibleProducts(f: ProductFilter, now: number): Promise<ProductRow[]> {

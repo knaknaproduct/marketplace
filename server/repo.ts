@@ -1,4 +1,4 @@
-import type { AuthorProfile, Collection, EventType, Format, Payment, Product, PromoLink, Promotion, Report, Section, User } from '../shared/types';
+import type { AuthorProfile, Collection, EventType, Format, Payment, Product, PromoLink, Promotion, Report, Section, Tariff, User } from '../shared/types';
 
 /** Серверная строка автора: добавляет служебные курсоры напоминаний. */
 export type AuthorRow = AuthorProfile & { remindedFor: number | null; expiredNotifiedFor: number | null };
@@ -26,6 +26,13 @@ export interface Repo {
   setBotBlocked(id: number, blocked: boolean): Promise<void>;
   getAuthor(userId: number): Promise<AuthorRow | null>;
   upsertAuthor(a: AuthorRow): Promise<void>;
+  /** Тариф по коду; null, если строки нет. */
+  getTariff(code: Tariff['code']): Promise<Tariff | null>;
+  /**
+   * Атомарно: paid_until = max(now, paid_until, trial_until) + days*86400; возвращает новое значение.
+   * null — автора нет. Не через upsertAuthor: целиковая запись теряет параллельные изменения.
+   */
+  extendAuthorPaid(userId: number, days: number, now: number): Promise<number | null>;
 
   /** Только видимые товары (см. visibility.ts), порядок не определён — сортирует вызывающий. */
   listVisibleProducts(f: ProductFilter, now: number): Promise<ProductRow[]>;

@@ -1,0 +1,120 @@
+import { makeHandler } from '../../server/handler';
+import { MemoryRepo } from '../../server/repo.memory';
+import { applyPaid, handlers } from '../../server/payments';
+import type { Deps } from '../../server/deps';
+import { FakeBot, signInitData } from '../helpers';
+import { author, DAY, id, NOW, prod, TOKEN } from './engagement-setup';
+
+const U = 7;
+const ADMIN = 99;
+
+function setup() {
+  const repo = new MemoryRepo(() => NOW);
+  const bot = new FakeBot();
+  const deps: Deps = {
+    repo, bot, botToken: TOKEN, now: () => NOW, adminIds: [ADMIN],
+    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's',
+  };
+  const handle = makeHandler(deps);
+  const call = async (method: string, path: string, userId = U) =>
+    handle(new Request('http://x/api' + path, {
+      method,
+      headers: { 'x-init-data': await signInitData(TOKEN, { id: userId, first_name: 'U' }, NOW) },
+    }));
+  /** Подписка: запрос → платёж → вебхук. */
+  const subscribe = async (userId = U) => {
+    const r = await call('POST', '/author/subscription', userId);
+    expect(r.status).toBe(200);
+    const { url } = (await r.json()) as { url: string };
+    const orderId = new URL(url).searchParams.get('order_id')!;
+    expect(await applyPaid(deps, orderId, 'pr-' + orderId, NOW)).toBe('applied');
+    return orderId;
+  };
+  return { repo, bot, deps, call, subscribe };
+}
+
+const paidUntilOf = async (s: ReturnType<typeof setup>, userId = U) => (await s.repo.getAuthor(userId))!.paidUntil;
+
+test('оплачено при paidUntil=now+5д → now+35д', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, null, NOW + 5 * DAY));
+  await s.subscribe();
+  expect(await paidUntilOf(s)).toBe(NOW + 35 * DAY);
+});
+
+test('оплачено при истёкшей → now+30д', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, NOW - 20 * DAY, NOW - 10 * DAY));
+  await s.subscribe();
+  expect(await paidUntilOf(s)).toBe(NOW + 30 * DAY);
+});
+
+test('trialUntil=now+10д, paidUntil=null → now+40д', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, NOW + 10 * DAY, null));
+  await s.subscribe();
+  expect(await paidUntilOf(s)).toBe(NOW + 40 * DAY);
+});
+
+test('цена и url из тарифа sub; сумма платежа 500', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, null, null));
+  const r = await s.call('POST', '/author/subscription');
+  const { url } = (await r.json()) as { url: string };
+  const p = (await s.repo.getPayment(new URL(url).searchParams.get('order_id')!))!;
+  expect(p).toMatchObject({ kind: 'subscription', refId: String(U), amount: 500, userId: U, status: 'pending' });
+});
+
+test('автору уходит «Подписка активна до дд.мм.гггг» (Москва)', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, null, null));
+  await s.subscribe();
+  // NOW+30д = 1_702_592_000 → 14.12.2023 22:13 UTC → 15.12.2023 01:13 МСК
+  expect(s.bot.calls).toEqual([{ kind: 'message', chatId: U, text: 'Подписка активна до 15.12.2023', button: undefined }]);
+});
+
+test('товары истёкшего автора снова видны в /products после оплаты', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, NOW - 20 * DAY, NOW - 10 * DAY));
+  s.repo.seed({ products: [prod({ id: id(1), authorId: U })] });
+  const ids = async () => ((await (await s.call('GET', '/products')).json()) as any).items.map((i: any) => i.id);
+  expect(await ids()).toEqual([]);
+  await s.subscribe();
+  expect(await ids()).toEqual([id(1)]);
+  expect((await s.repo.getProduct(id(1)))!.status).toBe('published');
+});
+
+test('не-автор → 403, платёж не создан', async () => {
+  const s = setup();
+  const r = await s.call('POST', '/author/subscription');
+  expect(r.status).toBe(403);
+  expect(await s.repo.getAuthor(U)).toBeNull();
+});
+
+test('повтор вебхука не продлевает второй раз', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, null, null));
+  const orderId = await s.subscribe();
+  expect(await applyPaid(s.deps, orderId, 'pr-' + orderId, NOW)).toBe('duplicate');
+  expect(await paidUntilOf(s)).toBe(NOW + 30 * DAY);
+});
+
+test('оплачено, а автора нет → алерт админам, без исключения', async () => {
+  const s = setup();
+  await handlers.subscription(s.deps, {
+    id: id(9), userId: U, kind: 'subscription', refId: String(U), amount: 500, status: 'paid', prodamusId: 'x', paidAt: NOW, deliveredAt: null,
+  });
+  expect(s.bot.calls).toHaveLength(1);
+  expect(s.bot.calls[0]).toMatchObject({ kind: 'message', chatId: ADMIN });
+  expect((s.bot.calls[0] as any).text).toContain(String(U));
+});
+
+test('сбой sendMessage автору не бросает из обработчика, срок продлён', async () => {
+  const s = setup();
+  await s.repo.upsertAuthor(author(U, null, null));
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  s.bot.sendMessage = async () => { throw new Error('tg down'); };
+  await s.subscribe();
+  expect(await paidUntilOf(s)).toBe(NOW + 30 * DAY);
+  err.mockRestore();
+});

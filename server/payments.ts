@@ -4,6 +4,11 @@ import type { Deps } from './deps';
 import { alertAdmins, deliverAndAlert } from './delivery';
 import { UUID } from './http';
 
+const MSK_DATE = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric' });
+
+/** unix-секунды → дд.мм.гггг по Москве. */
+const formatDateMsk = (sec: number) => MSK_DATE.format(new Date(sec * 1000));
+
 export type PaymentHandler = (deps: Deps, p: Payment) => Promise<void>;
 
 /** Реестр обработчиков по виду платежа; purchase — здесь, остальные подставляют Task 9–11. */
@@ -17,7 +22,21 @@ export const handlers: Record<Payment['kind'], PaymentHandler> = {
     }
     await deliverAndAlert(deps, p);
   },
-  subscription: async () => {},
+  subscription: async (deps, p) => {
+    const userId = Number(p.refId);
+    const tariff = await deps.repo.getTariff('sub');
+    if (!tariff || tariff.days <= 0) throw new Error(`subscription: тариф sub не настроен (платёж ${p.id})`);
+    const until = Number.isSafeInteger(userId) ? await deps.repo.extendAuthorPaid(userId, tariff.days, deps.now()) : null;
+    if (until === null) {
+      await alertAdmins(deps, `Оплачена подписка, но автора нет: платёж ${p.id}, пользователь ${p.refId}, нужен возврат или ручное создание автора`);
+      return;
+    }
+    try {
+      await deps.bot.sendMessage(userId, `Подписка активна до ${formatDateMsk(until)}`);
+    } catch (e) {
+      console.error(`subscription: автор ${userId} не уведомлён`, e);
+    }
+  },
   promotion: async () => {},
   service: async () => {},
 };

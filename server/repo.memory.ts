@@ -1,4 +1,4 @@
-import type { Collection, EventType, Payment, PromoLink, Promotion, Report, Section, User } from '../shared/types';
+import type { Collection, EventType, Payment, PromoLink, Promotion, Report, Section, Tariff, User } from '../shared/types';
 import { matchesFilter } from './catalog-filter';
 import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type ProductStats, type Repo } from './repo';
 import { isVisible } from './visibility';
@@ -50,6 +50,26 @@ export class MemoryRepo implements Repo {
 
   async upsertAuthor(a: AuthorRow): Promise<void> {
     this.authors.set(a.userId, { ...a });
+  }
+
+  /** Те же 4 тарифа, что засеяны в 0001_init.sql. */
+  private tariffs: Tariff[] = [
+    { code: 'sub', title: 'Подписка автора', price: 500, days: 30, slots: null },
+    { code: 'top', title: 'Топ раздела', price: 700, days: 7, slots: 3 },
+    { code: 'banner', title: 'Баннер', price: 1500, days: 7, slots: 3 },
+    { code: 'mailing', title: 'Рассылка', price: 1000, days: 0, slots: null },
+  ];
+
+  async getTariff(code: Tariff['code']): Promise<Tariff | null> {
+    const t = this.tariffs.find((x) => x.code === code);
+    return t ? { ...t } : null;
+  }
+
+  async extendAuthorPaid(userId: number, days: number, now: number): Promise<number | null> {
+    const a = this.authors.get(userId);
+    if (!a) return null;
+    a.paidUntil = Math.max(now, a.paidUntil ?? 0, a.trialUntil ?? 0) + days * 86_400;
+    return a.paidUntil;
   }
 
   async listVisibleProducts(f: ProductFilter, now: number): Promise<ProductRow[]> {

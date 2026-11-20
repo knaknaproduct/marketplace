@@ -2,6 +2,7 @@ import type { Ctx } from '../auth';
 import type { Deps } from '../deps';
 import { bad, body, HttpError, json, str, UUID } from '../http';
 import type { AuthorRow, ProductRow } from '../repo';
+import { subscribe } from './billing';
 import { toPublicProduct } from './catalog';
 import { toAuthorProfile } from './me';
 import { httpsUrl, parseProductInput, type ProductInput } from './author.validate';
@@ -161,11 +162,12 @@ export async function authorRoute(ctx: Ctx, deps: Deps, req: Request, route: str
   if (route.length === 2 && a === 'images' && m === 'POST') return uploadImage(ctx, deps, req);
 
   const known =
-    (route.length === 2 && ((a === 'products' && (m === 'GET' || m === 'POST')) || (a === 'stats' && m === 'GET'))) ||
+    (route.length === 2 && ((a === 'products' && (m === 'GET' || m === 'POST')) || (a === 'stats' && m === 'GET') || (a === 'subscription' && m === 'POST'))) ||
     (route.length === 3 && a === 'products' && (m === 'PATCH' || m === 'DELETE'));
   if (!known) throw notFound();
   if (!(await deps.repo.getAuthor(ctx.user.id))) throw new HttpError(403, 'Сначала станьте автором');
 
+  if (a === 'subscription') return subscribe(ctx, deps);
   if (a === 'stats') return stats(ctx, deps, new URL(req.url).searchParams);
   if (route.length === 2) {
     if (m === 'POST') return createProduct(ctx, deps, req);
