@@ -1,6 +1,6 @@
 import type { Collection, EventType, Payment, Promotion, Section, User } from '../shared/types';
 import { matchesFilter } from './catalog-filter';
-import type { AuthorRow, ProductFilter, ProductRow, Repo } from './repo';
+import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type Repo } from './repo';
 import { isVisible } from './visibility';
 
 /** Репозиторий в памяти для `npm run dev` и тестов. */
@@ -15,7 +15,10 @@ export class MemoryRepo implements Repo {
   private payments: Payment[] = [];
   private eventLog: { productId: string; userId: number; type: EventType; at: number }[] = [];
 
-  constructor(private now: () => number = () => Math.floor(Date.now() / 1000)) {}
+  constructor(
+    private now: () => number = () => Math.floor(Date.now() / 1000),
+    private maxCatalogRows: number = MAX_CATALOG_ROWS,
+  ) {}
 
   async ensureUser(u: { id: number; name: string; username: string | null; source: string | null }): Promise<User> {
     const cur = this.users.get(u.id);
@@ -49,6 +52,8 @@ export class MemoryRepo implements Repo {
     return [...this.products.values()]
       .filter((p) => isVisible(p, p.authorId === null ? null : (this.authors.get(p.authorId) ?? null), now))
       .filter((p) => matchesFilter(p, f))
+      .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+      .slice(0, this.maxCatalogRows)
       .map((p) => ({ ...p }));
   }
 

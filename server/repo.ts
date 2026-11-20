@@ -9,6 +9,12 @@ export type ProductRow = Product & { fileIds: string[]; discountPending: boolean
 /** Фильтры каталога; видимость (опубликован + активный автор) применяется всегда. */
 export type ProductFilter = { sectionId?: string; q?: string; format?: Format; minPrice?: number; maxPrice?: number };
 
+/**
+ * Потолок строк, которые listVisibleProducts отдаёт за раз (совпадает с лимитом PostgREST по умолчанию).
+ * При превышении побеждают самые новые товары; при росте каталога перенести сортировку и пейджинг в SQL.
+ */
+export const MAX_CATALOG_ROWS = 1000;
+
 export interface Repo {
   /** Создаёт пользователя или обновляет name/username; существующему `source` не меняет. */
   ensureUser(u: { id: number; name: string; username: string | null; source: string | null }): Promise<User>;

@@ -149,7 +149,13 @@ export async function productPage(ctx: Ctx, deps: Deps, id: string): Promise<Res
     deps.repo.activePromotions(ctx.now),
     row.sectionId ? deps.repo.listVisibleProducts({ sectionId: row.sectionId }, ctx.now) : Promise.resolve([]),
   ]);
-  if (!isOwnAuthor) await deps.repo.addEvent(id, ctx.user.id, 'view', ctx.now);
+  if (!isOwnAuthor) {
+    try {
+      await deps.repo.addEvent(id, ctx.user.id, 'view', ctx.now);
+    } catch (e) {
+      console.error('addEvent view failed', e); // статистика не должна ронять карточку
+    }
+  }
 
   const topIds = topIdsOf(promos);
   const similar = [...sameSection.filter((p) => p.id !== id)]

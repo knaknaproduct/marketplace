@@ -207,3 +207,24 @@ test('banners: активные промо banner (включая без пла�
   expect(ids(home.fresh)).not.toContain(id(5));
   expect(JSON.stringify(home)).not.toContain('fileIds');
 });
+
+test('сбой addEvent не превращает карточку в 500', async () => {
+  const { repo, get } = await seeded();
+  repo.addEvent = async () => {
+    throw new Error('db down');
+  };
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const r = await get(`/products/${id(1)}`);
+  expect(r.status).toBe(200);
+  expect(spy).toHaveBeenCalled();
+  spy.mockRestore();
+});
+
+test('потолок выборки: при превышении отбрасываются самые старые', async () => {
+  const repo = new MemoryRepo(() => NOW, 3);
+  repo.seed({
+    products: [1, 2, 3, 4].map((i) => prod({ id: id(500 + i), createdAt: NOW - 100 + i })),
+  });
+  const rows = await repo.listVisibleProducts({}, NOW);
+  expect(rows.map((r) => r.id)).toEqual([id(504), id(503), id(502)]);
+});

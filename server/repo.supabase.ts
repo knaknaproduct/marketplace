@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Collection, EventType, Format, Payment, Product, Promotion, Section, User } from '../shared/types';
-import type { AuthorRow, ProductFilter, ProductRow, Repo } from './repo';
+import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type Repo } from './repo';
 
 type UserDbRow = {
   id: number;
@@ -108,7 +108,7 @@ const toProductRow = (r: ProductDbRow): ProductRow => ({
 });
 
 /** `%`, `_`, `\` в LIKE-шаблоне — обычные символы, затем значение в кавычках для or-фильтра PostgREST. */
-const likeArg = (q: string): string => {
+export const likeArg = (q: string): string => {
   const like = `%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
   return `"${like.replace(/[\\"]/g, (c) => '\\' + c)}"`;
 };
@@ -171,6 +171,8 @@ export class SupabaseRepo implements Repo {
     if (f.minPrice !== undefined) q = q.gte('price', f.minPrice);
     if (f.maxPrice !== undefined) q = q.lte('price', f.maxPrice);
     if (f.q) q = q.or(`title.ilike.${likeArg(f.q)},summary.ilike.${likeArg(f.q)}`);
+    // Явный порядок и лимит: без них PostgREST режет выборку на 1000 строк произвольно.
+    q = q.order('created_at', { ascending: false }).limit(MAX_CATALOG_ROWS);
     return (check(await q) as ProductDbRow[]).map(toProductRow);
   }
 
