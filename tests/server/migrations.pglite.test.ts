@@ -106,7 +106,7 @@ async function addPromo(productId: string, type: string, startsAt: number | null
 // ---------------------------------------------------------------- миграции
 describe('миграции', () => {
   it('все файлы применились по порядку, схема на месте', async () => {
-    expect(files.length).toBe(11);
+    expect(files.length).toBe(12);
     expect(files[0]).toBe('0001_init.sql');
     const tables = (await rows("select tablename from pg_tables where schemaname = 'public' order by 1")).map((r) => r.tablename);
     expect(tables).toEqual([
@@ -476,10 +476,15 @@ describe('promo_link_stats / admin_summary', () => {
     await addPayment(b, 'purchase', 'p2', 1000, 'pending');
     await addPayment(a, 'subscription', 'sub', 500, 'paid', 5);
     await addPayment(4, 'purchase', 'p1', 111, 'paid', 5);
+    await addPayment(b, 'promotion', 'p1', 700, 'paid', 5);
+    await addPayment(b, 'service', 'svc', 200, 'paid', 5);
+    await addPayment(a, 'subscription', 'sub', 9000, 'pending');
+    await addPayment(4, 'subscription', 'sub', 222, 'paid', 5);
     const st = Object.fromEntries((await rows('select * from promo_link_stats()')).map((r) => [r.code, r]));
-    expect(st.ads).toMatchObject({ users: 3, authors: 1, purchases: 2, revenue: 600 });
-    expect(st.empty).toMatchObject({ users: 0, authors: 0, purchases: 0, revenue: 0 });
+    expect(st.ads).toMatchObject({ users: 3, authors: 1, purchases: 2, revenue_purchases: 600, revenue_authors: 1400 });
+    expect(st.empty).toMatchObject({ users: 0, authors: 0, purchases: 0, revenue_purchases: 0, revenue_authors: 0 });
     expect(Object.keys(st).sort()).toEqual(['ads', 'empty']);
+    expect(Object.keys(st.ads)).not.toContain('revenue');
   });
 
   it('admin_summary: выручка по видам, топ продаж, новые пользователи и авторы', async () => {
@@ -550,10 +555,12 @@ describe('права доступа', () => {
       await db.exec('set role anon');
       await expect(rows('select * from products')).rejects.toThrow(/permission denied/);
       await expect(rows('select * from visible_products(0)')).rejects.toThrow(/permission denied/);
+      await expect(rows('select * from promo_link_stats()')).rejects.toThrow(/permission denied/);
       await expect(rows('select try_cron_lock(1, 1)')).rejects.toThrow(/permission denied/);
       await db.exec('reset role');
       await db.exec('set role authenticated');
       await expect(rows('select * from admin_summary(0)')).rejects.toThrow(/permission denied/);
+      await expect(rows('select * from promo_link_stats()')).rejects.toThrow(/permission denied/);
       await db.exec('reset role');
       await db.exec('set role service_role');
       expect((await rows('select * from visible_products(0)')).length).toBe(1);

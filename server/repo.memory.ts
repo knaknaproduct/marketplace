@@ -471,12 +471,15 @@ export class MemoryRepo implements Repo {
     const out: Record<string, PromoLinkStats> = {};
     for (const code of this.promoLinks.keys()) {
       const ids = new Set([...this.users.values()].filter((u) => u.source === code).map((u) => u.id));
-      const purchases = this.payments.filter((p) => ids.has(p.userId) && p.kind === 'purchase' && p.status === 'paid');
+      const paid = this.payments.filter((p) => ids.has(p.userId) && p.status === 'paid');
+      const purchases = paid.filter((p) => p.kind === 'purchase');
+      const fromAuthors = paid.filter((p) => p.kind !== 'purchase');
       out[code] = {
         users: ids.size,
         authors: [...ids].filter((id) => this.authors.has(id)).length,
         purchases: purchases.length,
-        revenue: purchases.reduce((s, p) => s + p.amount, 0),
+        revenuePurchases: purchases.reduce((s, p) => s + p.amount, 0),
+        revenueAuthors: fromAuthors.reduce((s, p) => s + p.amount, 0),
       };
     }
     return out;

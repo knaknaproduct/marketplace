@@ -14,8 +14,8 @@ export type ProductRow = Product & {
 /** Сегменты рассылки: все, авторы, покупатели (хотя бы одна оплаченная покупка). */
 export const BROADCAST_SEGMENTS: Broadcast['segment'][] = ['all', 'authors', 'buyers'];
 
-/** Счётчики промо-ссылки по users.source. revenue — сумма оплаченных покупок (kind='purchase'). */
-export type PromoLinkStats = { users: number; authors: number; purchases: number; revenue: number };
+/** Счётчики промо-ссылки по users.source. revenuePurchases — оплаченные покупки (kind='purchase'); revenueAuthors — оплаченные subscription/promotion/service. */
+export type PromoLinkStats = { users: number; authors: number; purchases: number; revenuePurchases: number; revenueAuthors: number };
 
 /** Агрегаты админ-сводки за период (считаются в БД, без выборки строк): выручка по видам, продажи по товарам. */
 export type AdminStats = {

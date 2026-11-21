@@ -752,12 +752,15 @@ export async function runRepoContract(makeRepo: () => Promise<Repo>, opts: Contr
     await pay(uC, 'promotion', prodA, 700, 'paid', 6);
     await pay(uC, 'service', 'svc', 200, 'paid', 7);
     await pay(uB, 'purchase', prodB, 9999, 'paid', -1_000_000); // старше SINCE
+    await pay(uA, 'subscription', 'sub', 4000, 'pending', 8); // не считается
+    await pay(uC, 'service', 'svc', 3000, 'pending', 9); // не считается
+    await mkPayment({ userId: uB, kind: 'subscription', refId: 'sub', amount: 777, status: 'paid', prodamusId: `${prefix}-st-x`, paidAt: SINCE + 10 }); // пользователь из ссылки, не автор — тоже считается
     const st = await repo.promoLinkStats();
-    assert.deepEqual(st[code], { users: 3, authors: 1, purchases: 4, revenue: 300 + 300 + 1000 + 9999 });
-    assert.deepEqual(st[code2], { users: 1, authors: 0, purchases: 0, revenue: 0 });
+    assert.deepEqual(st[code], { users: 3, authors: 1, purchases: 4, revenuePurchases: 300 + 300 + 1000 + 9999, revenueAuthors: 500 + 700 + 200 + 777 });
+    assert.deepEqual(st[code2], { users: 1, authors: 0, purchases: 0, revenuePurchases: 0, revenueAuthors: 0 });
     // сводка: SINCE далеко в будущем — попадают только наши платежи
     const s = await repo.adminStats(SINCE);
-    assert.deepEqual(s.revenue, { purchase: 1600, subscription: 500, promotion: 700, service: 200 });
+    assert.deepEqual(s.revenue, { purchase: 1600, subscription: 1277, promotion: 700, service: 200 });
     assert.deepEqual(s.sales, [{ productId: prodB, count: 1, sum: 1000 }, { productId: prodA, count: 2, sum: 600 }]);
     assert.equal(s.newUsers, 0);
     assert.equal(s.newAuthors, 0);

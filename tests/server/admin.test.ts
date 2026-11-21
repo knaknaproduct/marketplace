@@ -66,8 +66,9 @@ test('статистика промо-ссылки: пользователи, а
 
   const list = (await (await s.admin('GET', '/admin/promo-links')).json()) as Record<string, unknown>[];
   const ads = list.find((l) => l.code === 'ads_1')!;
-  expect(ads).toMatchObject({ label: 'Реклама', trialDays: 14, link: `${APP}?startapp=r_ads_1`, users: 3, authors: 1, purchases: 2, revenue: 800 });
-  expect(list.find((l) => l.code === 'other')).toMatchObject({ users: 1, authors: 0, purchases: 0, revenue: 0 });
+  expect(ads).toMatchObject({ label: 'Реклама', trialDays: 14, link: `${APP}?startapp=r_ads_1`, users: 3, authors: 1, purchases: 2, revenuePurchases: 800, revenueAuthors: 900 });
+  expect(ads).not.toHaveProperty('revenue');
+  expect(list.find((l) => l.code === 'other')).toMatchObject({ users: 1, authors: 0, purchases: 0, revenuePurchases: 0, revenueAuthors: 0 });
 });
 
 test('дубль code → 409; неверный code/trialDays → 400', async () => {

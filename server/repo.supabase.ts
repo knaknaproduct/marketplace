@@ -719,10 +719,12 @@ export class SupabaseRepo implements Repo {
 
   async promoLinkStats(): Promise<Record<string, PromoLinkStats>> {
     const rows = check(await this.db.rpc('promo_link_stats')) as {
-      code: string; users: number | string; authors: number | string; purchases: number | string; revenue: number | string;
+      code: string; users: number | string; authors: number | string; purchases: number | string;
+      revenue_purchases: number | string; revenue_authors: number | string;
     }[];
     return Object.fromEntries(
-      rows.map((r) => [r.code, { users: Number(r.users), authors: Number(r.authors), purchases: Number(r.purchases), revenue: Number(r.revenue) }]),
+      rows.map((r) => [r.code, { users: Number(r.users), authors: Number(r.authors), purchases: Number(r.purchases),
+        revenuePurchases: Number(r.revenue_purchases), revenueAuthors: Number(r.revenue_authors) }]),
     );
   }
 

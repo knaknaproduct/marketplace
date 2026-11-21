@@ -136,13 +136,13 @@ async function promoLinks(deps: Deps, req: Request): Promise<Response> {
       if (isDup(e)) throw new HttpError(409, 'Такой код уже есть');
       throw e;
     }
-    return json(200, { ...link, link: `${deps.appLink}?startapp=r_${link.code}`, users: 0, authors: 0, purchases: 0, revenue: 0 });
+    return json(200, { ...link, link: `${deps.appLink}?startapp=r_${link.code}`, users: 0, authors: 0, purchases: 0, revenuePurchases: 0, revenueAuthors: 0 });
   }
   if (req.method !== 'GET') throw notFound();
   const [links, stats] = await Promise.all([deps.repo.listPromoLinks(), deps.repo.promoLinkStats()]);
   return json(200, links.map((l) => ({
     ...l, link: `${deps.appLink}?startapp=r_${l.code}`,
-    ...(stats[l.code] ?? { users: 0, authors: 0, purchases: 0, revenue: 0 }),
+    ...(stats[l.code] ?? { users: 0, authors: 0, purchases: 0, revenuePurchases: 0, revenueAuthors: 0 }),
   })));
 }
 

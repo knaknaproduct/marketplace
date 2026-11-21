@@ -15,7 +15,7 @@ afterEach(cleanup);
 
 const LINK = 'https://t.me/b/a?startapp=r_ig1';
 const fill = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const stats = { users: 0, authors: 0, purchases: 0, revenue: 0 };
+const stats = { users: 0, authors: 0, purchases: 0, revenuePurchases: 0, revenueAuthors: 0 };
 
 test('промо-ссылка: после создания показывается готовая ссылка и «Скопировать» кладёт её в буфер', async () => {
   const writeText = vi.fn(async () => {});
@@ -34,6 +34,13 @@ test('промо-ссылка: после создания показывает�
   fireEvent.click(screen.getByRole('button', { name: 'Скопировать' }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(LINK));
   expect(await screen.findByText('Скопировано')).toBeInTheDocument();
+});
+
+test('промо-ссылка: выручка показана двумя значениями — покупки и от авторов', async () => {
+  mockApi({ 'GET /api/admin/promo-links': [{ code: 'ig1', label: '', trialDays: 7, createdAt: 1, link: LINK, ...stats, revenuePurchases: 1500, revenueAuthors: 2300 }] });
+  render(<PromoLinks />);
+  expect(await screen.findByText(/Выручка: покупки/)).toHaveTextContent(/1\s?500\s₽/);
+  expect(screen.getByText(/Выручка: от авторов/)).toHaveTextContent(/2\s?300\s₽/);
 });
 
 test('промо-ссылка: без clipboard показывается выделяемое поле со ссылкой', async () => {

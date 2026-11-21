@@ -6,7 +6,7 @@ import { useAction, useLoad } from '../../lib/useLoad';
 /** Ответ /api/admin/promo-links: ссылка уже собрана сервером (link) + статистика. */
 type PromoLinkRow = {
   code: string; label: string; trialDays: number; createdAt: number; link: string;
-  users: number; authors: number; purchases: number; revenue: number;
+  users: number; authors: number; purchases: number; revenuePurchases: number; revenueAuthors: number;
 };
 const money = (n: number) => `${n.toLocaleString('ru-RU')} ₽`;
 const CODE = /^[a-z0-9_]{2,32}$/;
@@ -81,7 +81,9 @@ export function PromoLinks() {
         <div key={l.code} className="block">
           <b>{l.label || l.code}</b>
           <p className="sub">{l.code} · пробный период {l.trialDays} дн.</p>
-          <p className="sub">Пришло {l.users} · авторов {l.authors} · покупок {l.purchases} · {money(l.revenue)}</p>
+          <p className="sub">Пришло {l.users} · авторов {l.authors} · покупок {l.purchases}</p>
+          <p className="sub">Выручка: покупки {money(l.revenuePurchases)}</p>
+          <p className="sub">Выручка: от авторов {money(l.revenueAuthors)}</p>
           <p className="desc linkbox">{l.link}</p>
           <CopyLink link={l.link} />
         </div>
