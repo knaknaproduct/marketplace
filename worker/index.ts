@@ -3,7 +3,7 @@ import { telegramBot } from '../server/bot';
 import { parseAdminIds, type Deps } from '../server/deps';
 import { runCron } from '../server/cron';
 import { makeHandler } from '../server/handler';
-import { MemoryRepo } from '../server/repo.memory';
+import { pickRepo } from './pick-repo';
 
 export interface Env {
   ASSETS: Fetcher;
@@ -21,11 +21,11 @@ export interface Env {
 
 let cached: { deps: Deps; handler: (req: Request) => Promise<Response> } | undefined;
 
-/** Собирается один раз на изолят (общие deps для запросов и крона). Реальный Repo подключается позже. */
+/** Собирается один раз на изолят (общие deps для запросов и крона). Repo: Supabase при заданных секретах, иначе память (локально). */
 function getApp(env: Env) {
   if (!cached) {
     const deps: Deps = {
-      repo: new MemoryRepo(),
+      repo: pickRepo(env),
       bot: telegramBot(env.BOT_TOKEN),
       botToken: env.BOT_TOKEN,
       now: () => Math.floor(Date.now() / 1000),
