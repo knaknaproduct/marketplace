@@ -1,10 +1,33 @@
-import type { AuthorProfile, Collection, EventType, Format, Payment, Product, PromoLink, Promotion, Report, Section, Tariff, User } from '../shared/types';
+import type { AuthorProfile, Broadcast, Collection, EventType, Format, Order, Payment, Product, PromoLink, Promotion, Report, Section, Service, Tariff, User } from '../shared/types';
 
 /** Серверная строка автора: добавляет служебные курсоры напоминаний. */
 export type AuthorRow = AuthorProfile & { remindedFor: number | null; expiredNotifiedFor: number | null };
 
 /** Серверная строка товара: поля, которые клиенту не отдаются. */
-export type ProductRow = Product & { fileIds: string[]; discountPending: boolean };
+export type ProductRow = Product & {
+  fileIds: string[];
+  discountPending: boolean;
+  /** Последний user_id избранного, которому уже ушло сообщение о скидке (0 — никому). */
+  discountCursor: number;
+};
+
+/** Сегменты рассылки: все, авторы, покупатели (хотя бы одна оплаченная покупка). */
+export const BROADCAST_SEGMENTS: Broadcast['segment'][] = ['all', 'authors', 'buyers'];
+
+/** Счётчики промо-ссылки по users.source. revenue — сумма оплаченных покупок (kind='purchase'). */
+export type PromoLinkStats = { users: number; authors: number; purchases: number; revenue: number };
+
+/** Агрегаты админ-сводки за период (считаются в БД, без выборки строк): выручка по видам, продажи по товарам. */
+export type AdminStats = {
+  revenue: Partial<Record<Payment['kind'], number>>;
+  /** Оплаченные покупки по товарам (refId), сумма по убыванию, не больше 50. */
+  sales: { productId: string; count: number; sum: number }[];
+  newUsers: number;
+  newAuthors: number;
+};
+
+/** Отметка уведомления автору: пишутся только присланные поля. */
+export type AuthorNoticeMark = { userId: number; remindedFor?: number; expiredNotifiedFor?: number };
 
 /** Фильтры каталога; видимость (опубликован + активный автор) применяется всегда. */
 export type ProductFilter = { sectionId?: string; q?: string; format?: Format; minPrice?: number; maxPrice?: number };
@@ -67,12 +90,17 @@ export interface Repo {
   setFavorite(userId: number, productId: string, on: boolean): Promise<void>;
   /** Видимые товары из избранного пользователя, недавно добавленные — первыми. */
   listFavorites(userId: number, now: number): Promise<ProductRow[]>;
-  /** Кто добавил товар в избранное (для уведомлений о скидке). */
+  /** Кто добавил товар в избранное. Для уведомлений используйте favoritersAfter (с пагинацией). */
   favoritersOf(productId: string): Promise<number[]>;
+  /** До limit пользователей, добавивших товар в избранное, с user_id > afterUserId, по возрастанию user_id; без botBlocked. */
+  favoritersAfter(productId: string, afterUserId: number, limit: number): Promise<number[]>;
   addReport(r: { productId: string; userId: number; reason: string; at: number }): Promise<Report>;
   /** Жалобы с данным статусом, новые первыми. */
   listReports(status: Report['status']): Promise<Report[]>;
+  getReport(id: string): Promise<Report | null>;
   setReportStatus(id: string, status: Report['status']): Promise<void>;
+  /** Все открытые жалобы на товар → hidden. */
+  hideOpenReports(productId: string): Promise<void>;
   /** Оплаченная покупка товара (kind='purchase', refId=productId, status='paid'). */
   paidPurchase(userId: number, productId: string): Promise<Payment | null>;
 
@@ -105,4 +133,60 @@ export interface Repo {
   stats(authorId: number, since: number): Promise<ProductStats[]>;
   putImage(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
   getImage(path: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
+
+  // --- Админка ---
+  /** Меняет товар независимо от автора и статуса (в т.ч. blocked); null — товара нет. */
+  adminUpdateProduct(id: string, patch: Partial<ProductRow>): Promise<ProductRow | null>;
+
+  createSection(s: Section): Promise<Section>;
+  updateSection(id: string, patch: Partial<Omit<Section, 'id'>>): Promise<Section | null>;
+  deleteSection(id: string): Promise<boolean>;
+  createCollection(c: Collection): Promise<Collection>;
+  updateCollection(id: string, patch: Partial<Omit<Collection, 'id'>>): Promise<Collection | null>;
+  deleteCollection(id: string): Promise<boolean>;
+
+  /** Все услуги или только активные. */
+  listServices(activeOnly: boolean): Promise<Service[]>;
+  getService(id: string): Promise<Service | null>;
+  createService(s: Service): Promise<Service>;
+  updateService(id: string, patch: Partial<Omit<Service, 'id'>>): Promise<Service | null>;
+  /** Бросает ошибку с code '23503', если на услугу есть заказы. */
+  deleteService(id: string): Promise<boolean>;
+
+  createOrder(o: Order): Promise<void>;
+  getOrder(id: string): Promise<Order | null>;
+  /** Заказы автора (authorId) или все (undefined), новые первыми, не больше 200. */
+  listOrders(authorId?: number): Promise<Order[]>;
+  updateOrder(id: string, patch: Partial<Pick<Order, 'status' | 'result'>>): Promise<Order | null>;
+
+  updateTariff(code: Tariff['code'], patch: Partial<Pick<Tariff, 'price' | 'days' | 'slots'>>): Promise<Tariff | null>;
+
+  /** Бросает ошибку с code '23505' при дубле кода. */
+  createPromoLink(l: PromoLink): Promise<void>;
+  listPromoLinks(): Promise<PromoLink[]>;
+  /** Счётчики по каждому коду (один запрос). */
+  promoLinkStats(): Promise<Record<string, PromoLinkStats>>;
+
+  adminStats(since: number): Promise<AdminStats>;
+
+  createBroadcast(b: Broadcast): Promise<void>;
+  /** Рассылки в работе, старые первыми. */
+  runningBroadcasts(limit: number): Promise<Broadcast[]>;
+  updateBroadcast(id: string, patch: Partial<Pick<Broadcast, 'cursor' | 'status'>>): Promise<void>;
+  /** Сколько получателей в сегменте (без botBlocked). */
+  broadcastCount(segment: Broadcast['segment']): Promise<number>;
+  /** До limit получателей сегмента с id > afterId по возрастанию; без botBlocked. */
+  broadcastRecipients(segment: Broadcast['segment'], afterId: number, limit: number): Promise<number[]>;
+
+  // --- Крон: по одному запросу на категорию, отметки — пакетом ---
+  /** Авторы с activeUntil ∈ (now, until], remindedFor ≠ activeUntil. */
+  authorsToRemind(now: number, until: number, limit: number): Promise<AuthorRow[]>;
+  /** Авторы с 0 < activeUntil ≤ now, expiredNotifiedFor ≠ activeUntil. */
+  authorsToExpire(now: number, limit: number): Promise<AuthorRow[]>;
+  markAuthorNotices(marks: AuthorNoticeMark[]): Promise<void>;
+  /** Видимые товары с discountPending, старые первыми. */
+  productsPendingDiscount(now: number, limit: number): Promise<ProductRow[]>;
+  /** done → discountPending=false и discountCursor=0, иначе только курсор. */
+  setDiscountProgress(updates: { productId: string; cursor: number; done: boolean }[]): Promise<void>;
+  setBotBlockedMany(ids: number[]): Promise<void>;
 }

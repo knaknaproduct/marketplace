@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Collection, EventType, Format, Payment, Product, PromoLink, Promotion, Report, Section, Tariff, User } from '../shared/types';
-import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type ProductStats, type Repo } from './repo';
+import type { Broadcast, Collection, EventType, Format, Order, Payment, Product, PromoLink, Promotion, Report, Section, Service, Tariff, User } from '../shared/types';
+import { MAX_CATALOG_ROWS, type AdminStats, type AuthorNoticeMark, type AuthorRow, type ProductFilter, type ProductRow, type ProductStats, type PromoLinkStats, type Repo } from './repo';
 
 type UserDbRow = {
   id: number;
@@ -109,6 +109,7 @@ type ProductDbRow = {
   status: Product['status'];
   file_ids: string[];
   discount_pending: boolean;
+  discount_cursor?: number;
   created_at: number;
 };
 
@@ -129,6 +130,7 @@ const toProductRow = (r: ProductDbRow): ProductRow => ({
   status: r.status,
   fileIds: r.file_ids,
   discountPending: r.discount_pending,
+  discountCursor: Number(r.discount_cursor ?? 0),
   createdAt: r.created_at,
 });
 
@@ -138,7 +140,7 @@ const fromProductRow = (p: Partial<ProductRow>): Partial<ProductDbRow> => {
     summary: ['summary', p.summary], description: ['description', p.description], coverUrl: ['cover_url', p.coverUrl],
     previewUrls: ['preview_urls', p.previewUrls], price: ['price', p.price], oldPrice: ['old_price', p.oldPrice],
     format: ['format', p.format], kind: ['kind', p.kind], buyUrl: ['buy_url', p.buyUrl], status: ['status', p.status],
-    fileIds: ['file_ids', p.fileIds], discountPending: ['discount_pending', p.discountPending], createdAt: ['created_at', p.createdAt],
+    fileIds: ['file_ids', p.fileIds], discountPending: ['discount_pending', p.discountPending], discountCursor: ['discount_cursor', p.discountCursor], createdAt: ['created_at', p.createdAt],
   };
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(p) as (keyof ProductRow)[]) {
@@ -149,6 +151,28 @@ const fromProductRow = (p: Partial<ProductRow>): Partial<ProductDbRow> => {
 };
 
 const IMAGE_BUCKET = 'images';
+
+const ORDER_COLS = 'id, author_id, service_id, comment, status, result, created_at';
+type OrderDbRow = { id: string; author_id: number; service_id: string; comment: string; status: Order['status']; result: string | null; created_at: number };
+const toOrder = (r: OrderDbRow): Order => ({
+  id: r.id, authorId: r.author_id, serviceId: r.service_id, comment: r.comment, status: r.status, result: r.result, createdAt: r.created_at,
+});
+
+const SERVICE_COLS = 'id, title, description, price, active';
+const toService = (r: Service): Service => ({ id: r.id, title: r.title, description: r.description, price: Number(r.price), active: r.active });
+
+const BROADCAST_COLS = 'id, text, segment, cursor, status';
+const toBroadcast = (r: Broadcast): Broadcast => ({ id: r.id, text: r.text, segment: r.segment, cursor: Number(r.cursor), status: r.status });
+
+const toTariff = (r: Tariff): Tariff => ({ code: r.code, title: r.title, price: Number(r.price), days: Number(r.days), slots: r.slots === null ? null : Number(r.slots) });
+
+type CollectionDbRow = { id: string; title: string; description: string; sort: number; product_ids: string[] };
+const toCollection = (r: CollectionDbRow): Collection => ({ id: r.id, title: r.title, description: r.description, sort: r.sort, productIds: r.product_ids });
+const fromCollection = (c: Partial<Collection>) => ({
+  ...(c.id !== undefined && { id: c.id }), ...(c.title !== undefined && { title: c.title }),
+  ...(c.description !== undefined && { description: c.description }), ...(c.sort !== undefined && { sort: c.sort }),
+  ...(c.productIds !== undefined && { product_ids: c.productIds }),
+});
 
 type ReportDbRow = {
   id: string;
@@ -370,6 +394,29 @@ export class SupabaseRepo implements Repo {
     return rows.map((r) => r.user_id);
   }
 
+  async favoritersAfter(productId: string, afterUserId: number, limit: number): Promise<number[]> {
+    const rows = check(
+      await this.db
+        .from('favorites')
+        .select('user_id, users!inner(bot_blocked)')
+        .eq('product_id', productId)
+        .gt('user_id', afterUserId)
+        .eq('users.bot_blocked', false)
+        .order('user_id')
+        .limit(limit),
+    ) as unknown as { user_id: number }[];
+    return rows.map((r) => Number(r.user_id));
+  }
+
+  async getReport(id: string): Promise<Report | null> {
+    const r = check(await this.db.from('reports').select(REPORT_COLS).eq('id', id).maybeSingle()) as ReportDbRow | null;
+    return r ? toReport(r) : null;
+  }
+
+  async hideOpenReports(productId: string): Promise<void> {
+    check(await this.db.from('reports').update({ status: 'hidden' }).eq('product_id', productId).eq('status', 'open'));
+  }
+
   async addReport(r: { productId: string; userId: number; reason: string; at: number }): Promise<Report> {
     const row = check(
       await this.db
@@ -535,6 +582,187 @@ export class SupabaseRepo implements Repo {
       productId: r.product_id, views: Number(r.views), buyClicks: Number(r.buy_clicks),
       favorites: Number(r.favorites), shares: Number(r.shares),
     }));
+  }
+
+  // --- Админка ---
+
+  async adminUpdateProduct(id: string, patch: Partial<ProductRow>): Promise<ProductRow | null> {
+    const r = check(
+      await this.db.from('products').update(fromProductRow({ ...patch, id: undefined })).eq('id', id).select('*').maybeSingle(),
+    ) as ProductDbRow | null;
+    return r ? toProductRow(r) : null;
+  }
+
+  async createSection(s: Section): Promise<Section> {
+    return check(await this.db.from('sections').insert(s).select('id, title, emoji, sort').single()) as Section;
+  }
+
+  async updateSection(id: string, patch: Partial<Omit<Section, 'id'>>): Promise<Section | null> {
+    return check(await this.db.from('sections').update(patch).eq('id', id).select('id, title, emoji, sort').maybeSingle()) as Section | null;
+  }
+
+  async deleteSection(id: string): Promise<boolean> {
+    return (check(await this.db.from('sections').delete().eq('id', id).select('id')) as { id: string }[]).length > 0;
+  }
+
+  async createCollection(c: Collection): Promise<Collection> {
+    return toCollection(check(await this.db.from('collections').insert(fromCollection(c)).select('*').single()) as CollectionDbRow);
+  }
+
+  async updateCollection(id: string, patch: Partial<Omit<Collection, 'id'>>): Promise<Collection | null> {
+    const r = check(await this.db.from('collections').update(fromCollection(patch)).eq('id', id).select('*').maybeSingle()) as CollectionDbRow | null;
+    return r ? toCollection(r) : null;
+  }
+
+  async deleteCollection(id: string): Promise<boolean> {
+    return (check(await this.db.from('collections').delete().eq('id', id).select('id')) as { id: string }[]).length > 0;
+  }
+
+  async listServices(activeOnly: boolean): Promise<Service[]> {
+    let q = this.db.from('services').select(SERVICE_COLS).order('title');
+    if (activeOnly) q = q.eq('active', true);
+    return (check(await q) as Service[]).map(toService);
+  }
+
+  async getService(id: string): Promise<Service | null> {
+    const r = check(await this.db.from('services').select(SERVICE_COLS).eq('id', id).maybeSingle()) as Service | null;
+    return r ? toService(r) : null;
+  }
+
+  async createService(s: Service): Promise<Service> {
+    return toService(check(await this.db.from('services').insert(s).select(SERVICE_COLS).single()) as Service);
+  }
+
+  async updateService(id: string, patch: Partial<Omit<Service, 'id'>>): Promise<Service | null> {
+    const r = check(await this.db.from('services').update(patch).eq('id', id).select(SERVICE_COLS).maybeSingle()) as Service | null;
+    return r ? toService(r) : null;
+  }
+
+  async deleteService(id: string): Promise<boolean> {
+    // FK orders.service_id без каскада: при заказах придёт 23503 (check пробрасывает code).
+    return (check(await this.db.from('services').delete().eq('id', id).select('id')) as { id: string }[]).length > 0;
+  }
+
+  async createOrder(o: Order): Promise<void> {
+    check(await this.db.from('orders').insert({
+      id: o.id, author_id: o.authorId, service_id: o.serviceId, comment: o.comment, status: o.status, result: o.result, created_at: o.createdAt,
+    }));
+  }
+
+  async getOrder(id: string): Promise<Order | null> {
+    const r = check(await this.db.from('orders').select(ORDER_COLS).eq('id', id).maybeSingle()) as OrderDbRow | null;
+    return r ? toOrder(r) : null;
+  }
+
+  async listOrders(authorId?: number): Promise<Order[]> {
+    let q = this.db.from('orders').select(ORDER_COLS).order('created_at', { ascending: false }).limit(200);
+    if (authorId !== undefined) q = q.eq('author_id', authorId);
+    return (check(await q) as OrderDbRow[]).map(toOrder);
+  }
+
+  async updateOrder(id: string, patch: Partial<Pick<Order, 'status' | 'result'>>): Promise<Order | null> {
+    const r = check(await this.db.from('orders').update(patch).eq('id', id).select(ORDER_COLS).maybeSingle()) as OrderDbRow | null;
+    return r ? toOrder(r) : null;
+  }
+
+  async updateTariff(code: Tariff['code'], patch: Partial<Pick<Tariff, 'price' | 'days' | 'slots'>>): Promise<Tariff | null> {
+    const r = check(
+      await this.db.from('tariffs').update(patch).eq('code', code).select('code, title, price, days, slots').maybeSingle(),
+    ) as Tariff | null;
+    return r ? toTariff(r) : null;
+  }
+
+  async createPromoLink(l: PromoLink): Promise<void> {
+    check(await this.db.from('promo_links').insert({ code: l.code, label: l.label, trial_days: l.trialDays, created_at: l.createdAt }));
+  }
+
+  async listPromoLinks(): Promise<PromoLink[]> {
+    const rows = check(
+      await this.db.from('promo_links').select('code, label, trial_days, created_at').order('created_at', { ascending: false }),
+    ) as { code: string; label: string; trial_days: number; created_at: number }[];
+    return rows.map((r) => ({ code: r.code, label: r.label, trialDays: r.trial_days, createdAt: r.created_at }));
+  }
+
+  async promoLinkStats(): Promise<Record<string, PromoLinkStats>> {
+    const rows = check(await this.db.rpc('promo_link_stats')) as {
+      code: string; users: number | string; authors: number | string; purchases: number | string; revenue: number | string;
+    }[];
+    return Object.fromEntries(
+      rows.map((r) => [r.code, { users: Number(r.users), authors: Number(r.authors), purchases: Number(r.purchases), revenue: Number(r.revenue) }]),
+    );
+  }
+
+  async adminStats(since: number): Promise<AdminStats> {
+    const r = check(await this.db.rpc('admin_summary', { p_since: since })) as {
+      revenue: Record<string, number | string>;
+      sales: { product_id: string; count: number | string; sum: number | string }[];
+      new_users: number | string;
+      new_authors: number | string;
+    };
+    return {
+      revenue: Object.fromEntries(Object.entries(r.revenue).map(([k, v]) => [k, Number(v)])),
+      sales: r.sales.map((x) => ({ productId: x.product_id, count: Number(x.count), sum: Number(x.sum) })),
+      newUsers: Number(r.new_users),
+      newAuthors: Number(r.new_authors),
+    };
+  }
+
+  async createBroadcast(b: Broadcast): Promise<void> {
+    check(await this.db.from('broadcasts').insert({ id: b.id, text: b.text, segment: b.segment, cursor: b.cursor, status: b.status }));
+  }
+
+  async runningBroadcasts(limit: number): Promise<Broadcast[]> {
+    const rows = check(await this.db.from('broadcasts').select(BROADCAST_COLS).eq('status', 'running').limit(limit)) as Broadcast[];
+    return rows.map(toBroadcast);
+  }
+
+  async updateBroadcast(id: string, patch: Partial<Pick<Broadcast, 'cursor' | 'status'>>): Promise<void> {
+    check(await this.db.from('broadcasts').update(patch).eq('id', id));
+  }
+
+  async broadcastCount(segment: Broadcast['segment']): Promise<number> {
+    return Number(check(await this.db.rpc('broadcast_count', { p_segment: segment })));
+  }
+
+  async broadcastRecipients(segment: Broadcast['segment'], afterId: number, limit: number): Promise<number[]> {
+    const rows = check(await this.db.rpc('broadcast_recipients', { p_segment: segment, p_after: afterId, p_limit: limit })) as { user_id: number }[];
+    return rows.map((r) => Number(r.user_id));
+  }
+
+  // --- Крон ---
+
+  async authorsToRemind(now: number, until: number, limit: number): Promise<AuthorRow[]> {
+    return (check(await this.db.rpc('authors_to_remind', { p_now: now, p_until: until, p_limit: limit })) as AuthorDbRow[]).map(toAuthor);
+  }
+
+  async authorsToExpire(now: number, limit: number): Promise<AuthorRow[]> {
+    return (check(await this.db.rpc('authors_to_expire', { p_now: now, p_limit: limit })) as AuthorDbRow[]).map(toAuthor);
+  }
+
+  async markAuthorNotices(marks: AuthorNoticeMark[]): Promise<void> {
+    if (marks.length === 0) return;
+    check(await this.db.rpc('mark_author_notices', {
+      p_marks: marks.map((m) => ({ user_id: m.userId, reminded_for: m.remindedFor ?? null, expired_notified_for: m.expiredNotifiedFor ?? null })),
+    }));
+  }
+
+  async productsPendingDiscount(now: number, limit: number): Promise<ProductRow[]> {
+    const rows = check(
+      await this.db.rpc('visible_products', { p_now: now }).eq('discount_pending', true).order('created_at').limit(limit),
+    ) as ProductDbRow[];
+    return rows.map(toProductRow);
+  }
+
+  async setDiscountProgress(updates: { productId: string; cursor: number; done: boolean }[]): Promise<void> {
+    if (updates.length === 0) return;
+    check(await this.db.rpc('set_discount_progress', {
+      p_updates: updates.map((u) => ({ product_id: u.productId, cursor: u.cursor, done: u.done })),
+    }));
+  }
+
+  async setBotBlockedMany(ids: number[]): Promise<void> {
+    if (ids.length === 0) return;
+    check(await this.db.from('users').update({ bot_blocked: true }).in('id', ids));
   }
 
   async putImage(path: string, bytes: Uint8Array, contentType: string): Promise<void> {

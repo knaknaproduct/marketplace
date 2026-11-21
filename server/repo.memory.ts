@@ -1,7 +1,7 @@
 import { DAY, earliestSlot } from './slots';
-import type { Collection, EventType, Payment, PromoLink, Promotion, Report, Section, Tariff, User } from '../shared/types';
+import type { Broadcast, Collection, EventType, Order, Payment, PromoLink, Promotion, Report, Section, Service, Tariff, User } from '../shared/types';
 import { matchesFilter } from './catalog-filter';
-import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type ProductStats, type Repo } from './repo';
+import { MAX_CATALOG_ROWS, type AdminStats, type AuthorNoticeMark, type AuthorRow, type ProductFilter, type ProductRow, type ProductStats, type PromoLinkStats, type Repo } from './repo';
 import { isVisible } from './visibility';
 
 /** Репозиторий в памяти для `npm run dev` и тестов. */
@@ -17,6 +17,10 @@ export class MemoryRepo implements Repo {
   private payments: Payment[] = [];
   private paymentCreatedAt = new Map<string, number>();
   private promoLinks = new Map<string, PromoLink>();
+  private services = new Map<string, Service>();
+  private orders: Order[] = [];
+  private broadcasts: Broadcast[] = [];
+  private authorCreatedAt = new Map<number, number>();
   private images = new Map<string, { bytes: Uint8Array; contentType: string }>();
   private eventLog: { productId: string; userId: number; type: EventType; at: number }[] = [];
 
@@ -50,6 +54,7 @@ export class MemoryRepo implements Repo {
   }
 
   async upsertAuthor(a: AuthorRow): Promise<void> {
+    if (!this.authorCreatedAt.has(a.userId)) this.authorCreatedAt.set(a.userId, this.now());
     this.authors.set(a.userId, { ...a });
   }
 
@@ -188,6 +193,22 @@ export class MemoryRepo implements Repo {
     return this.reports.filter((r) => r.status === status).map((r) => ({ ...r })).reverse();
   }
 
+  async favoritersAfter(productId: string, afterUserId: number, limit: number): Promise<number[]> {
+    return (await this.favoritersOf(productId))
+      .filter((u) => u > afterUserId && !this.users.get(u)?.botBlocked)
+      .sort((a, b) => a - b)
+      .slice(0, limit);
+  }
+
+  async getReport(id: string): Promise<Report | null> {
+    const r = this.reports.find((x) => x.id === id);
+    return r ? { ...r } : null;
+  }
+
+  async hideOpenReports(productId: string): Promise<void> {
+    for (const r of this.reports) if (r.productId === productId && r.status === 'open') r.status = 'hidden';
+  }
+
   async setReportStatus(id: string, status: Report['status']): Promise<void> {
     const r = this.reports.find((x) => x.id === id);
     if (r) r.status = status;
@@ -305,6 +326,241 @@ export class MemoryRepo implements Repo {
     return i ? { bytes: new Uint8Array(i.bytes), contentType: i.contentType } : null;
   }
 
+  // --- Админка ---
+
+  async adminUpdateProduct(id: string, patch: Partial<ProductRow>): Promise<ProductRow | null> {
+    const cur = this.products.get(id);
+    if (!cur) return null;
+    const next = { ...cur, ...patch, id };
+    this.products.set(id, next);
+    return { ...next };
+  }
+
+  async createSection(s: Section): Promise<Section> {
+    this.sections.push({ ...s });
+    return { ...s };
+  }
+
+  async updateSection(id: string, patch: Partial<Omit<Section, 'id'>>): Promise<Section | null> {
+    const i = this.sections.findIndex((x) => x.id === id);
+    if (i < 0) return null;
+    this.sections[i] = { ...this.sections[i], ...patch };
+    return { ...this.sections[i] };
+  }
+
+  async deleteSection(id: string): Promise<boolean> {
+    const i = this.sections.findIndex((x) => x.id === id);
+    if (i < 0) return false;
+    this.sections.splice(i, 1);
+    for (const [k, p] of this.products) if (p.sectionId === id) this.products.set(k, { ...p, sectionId: null }); // on delete set null
+    return true;
+  }
+
+  async createCollection(c: Collection): Promise<Collection> {
+    this.collections.push({ ...c, productIds: [...c.productIds] });
+    return { ...c, productIds: [...c.productIds] };
+  }
+
+  async updateCollection(id: string, patch: Partial<Omit<Collection, 'id'>>): Promise<Collection | null> {
+    const i = this.collections.findIndex((x) => x.id === id);
+    if (i < 0) return null;
+    this.collections[i] = { ...this.collections[i], ...patch };
+    return { ...this.collections[i], productIds: [...this.collections[i].productIds] };
+  }
+
+  async deleteCollection(id: string): Promise<boolean> {
+    const i = this.collections.findIndex((x) => x.id === id);
+    if (i < 0) return false;
+    this.collections.splice(i, 1);
+    return true;
+  }
+
+  async listServices(activeOnly: boolean): Promise<Service[]> {
+    return [...this.services.values()].filter((s) => !activeOnly || s.active).map((s) => ({ ...s }));
+  }
+
+  async getService(id: string): Promise<Service | null> {
+    const s = this.services.get(id);
+    return s ? { ...s } : null;
+  }
+
+  async createService(s: Service): Promise<Service> {
+    this.services.set(s.id, { ...s });
+    return { ...s };
+  }
+
+  async updateService(id: string, patch: Partial<Omit<Service, 'id'>>): Promise<Service | null> {
+    const cur = this.services.get(id);
+    if (!cur) return null;
+    const next = { ...cur, ...patch };
+    this.services.set(id, next);
+    return { ...next };
+  }
+
+  async deleteService(id: string): Promise<boolean> {
+    if (!this.services.has(id)) return false;
+    if (this.orders.some((o) => o.serviceId === id)) throw Object.assign(new Error('orders: service in use'), { code: '23503' });
+    this.services.delete(id);
+    return true;
+  }
+
+  async createOrder(o: Order): Promise<void> {
+    this.orders.push({ ...o });
+  }
+
+  async getOrder(id: string): Promise<Order | null> {
+    const o = this.orders.find((x) => x.id === id);
+    return o ? { ...o } : null;
+  }
+
+  async listOrders(authorId?: number): Promise<Order[]> {
+    return this.orders
+      .filter((o) => authorId === undefined || o.authorId === authorId)
+      .map((o) => ({ ...o }))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 200);
+  }
+
+  async updateOrder(id: string, patch: Partial<Pick<Order, 'status' | 'result'>>): Promise<Order | null> {
+    const o = this.orders.find((x) => x.id === id);
+    if (!o) return null;
+    Object.assign(o, patch);
+    return { ...o };
+  }
+
+  async updateTariff(code: Tariff['code'], patch: Partial<Pick<Tariff, 'price' | 'days' | 'slots'>>): Promise<Tariff | null> {
+    const t = this.tariffs.find((x) => x.code === code);
+    if (!t) return null;
+    Object.assign(t, patch);
+    return { ...t };
+  }
+
+  async createPromoLink(l: PromoLink): Promise<void> {
+    if (this.promoLinks.has(l.code)) throw Object.assign(new Error('promo_links: duplicate code'), { code: '23505' });
+    this.promoLinks.set(l.code, { ...l });
+  }
+
+  async listPromoLinks(): Promise<PromoLink[]> {
+    return [...this.promoLinks.values()].map((l) => ({ ...l })).sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  async promoLinkStats(): Promise<Record<string, PromoLinkStats>> {
+    const out: Record<string, PromoLinkStats> = {};
+    for (const code of this.promoLinks.keys()) {
+      const ids = new Set([...this.users.values()].filter((u) => u.source === code).map((u) => u.id));
+      const purchases = this.payments.filter((p) => ids.has(p.userId) && p.kind === 'purchase' && p.status === 'paid');
+      out[code] = {
+        users: ids.size,
+        authors: [...ids].filter((id) => this.authors.has(id)).length,
+        purchases: purchases.length,
+        revenue: purchases.reduce((s, p) => s + p.amount, 0),
+      };
+    }
+    return out;
+  }
+
+  async adminStats(since: number): Promise<AdminStats> {
+    const paid = this.payments.filter((p) => p.status === 'paid' && (p.paidAt ?? 0) >= since);
+    const revenue: AdminStats['revenue'] = {};
+    const byProduct = new Map<string, { count: number; sum: number }>();
+    for (const p of paid) {
+      revenue[p.kind] = (revenue[p.kind] ?? 0) + p.amount;
+      if (p.kind === 'purchase') {
+        const cur = byProduct.get(p.refId) ?? { count: 0, sum: 0 };
+        byProduct.set(p.refId, { count: cur.count + 1, sum: cur.sum + p.amount });
+      }
+    }
+    return {
+      revenue,
+      sales: [...byProduct].map(([productId, v]) => ({ productId, ...v })).sort((a, b) => b.sum - a.sum).slice(0, 50),
+      newUsers: [...this.users.values()].filter((u) => u.createdAt >= since).length,
+      newAuthors: [...this.authorCreatedAt.values()].filter((t) => t >= since).length,
+    };
+  }
+
+  async createBroadcast(b: Broadcast): Promise<void> {
+    this.broadcasts.push({ ...b });
+  }
+
+  async runningBroadcasts(limit: number): Promise<Broadcast[]> {
+    return this.broadcasts.filter((b) => b.status === 'running').slice(0, limit).map((b) => ({ ...b }));
+  }
+
+  async updateBroadcast(id: string, patch: Partial<Pick<Broadcast, 'cursor' | 'status'>>): Promise<void> {
+    const b = this.broadcasts.find((x) => x.id === id);
+    if (b) Object.assign(b, patch);
+  }
+
+  private segmentIds(segment: Broadcast['segment']): number[] {
+    const buyers = new Set(this.payments.filter((p) => p.kind === 'purchase' && p.status === 'paid').map((p) => p.userId));
+    return [...this.users.values()]
+      .filter((u) => !u.botBlocked)
+      .filter((u) => segment === 'all' || (segment === 'authors' ? this.authors.has(u.id) : buyers.has(u.id)))
+      .map((u) => u.id)
+      .sort((a, b) => a - b);
+  }
+
+  async broadcastCount(segment: Broadcast['segment']): Promise<number> {
+    return this.segmentIds(segment).length;
+  }
+
+  async broadcastRecipients(segment: Broadcast['segment'], afterId: number, limit: number): Promise<number[]> {
+    return this.segmentIds(segment).filter((id) => id > afterId).slice(0, limit);
+  }
+
+  // --- Крон ---
+
+  async authorsToRemind(now: number, until: number, limit: number): Promise<AuthorRow[]> {
+    return [...this.authors.values()]
+      .filter((a) => {
+        const u = Math.max(a.trialUntil ?? 0, a.paidUntil ?? 0);
+        return u > now && u <= until && a.remindedFor !== u;
+      })
+      .sort((a, b) => a.userId - b.userId)
+      .slice(0, limit)
+      .map((a) => ({ ...a }));
+  }
+
+  async authorsToExpire(now: number, limit: number): Promise<AuthorRow[]> {
+    return [...this.authors.values()]
+      .filter((a) => {
+        const u = Math.max(a.trialUntil ?? 0, a.paidUntil ?? 0);
+        return u > 0 && u <= now && a.expiredNotifiedFor !== u;
+      })
+      .sort((a, b) => a.userId - b.userId)
+      .slice(0, limit)
+      .map((a) => ({ ...a }));
+  }
+
+  async markAuthorNotices(marks: AuthorNoticeMark[]): Promise<void> {
+    for (const m of marks) {
+      const a = this.authors.get(m.userId);
+      if (!a) continue;
+      if (m.remindedFor !== undefined) a.remindedFor = m.remindedFor;
+      if (m.expiredNotifiedFor !== undefined) a.expiredNotifiedFor = m.expiredNotifiedFor;
+    }
+  }
+
+  async productsPendingDiscount(now: number, limit: number): Promise<ProductRow[]> {
+    return [...this.products.values()]
+      .filter((p) => p.discountPending && isVisible(p, p.authorId === null ? null : (this.authors.get(p.authorId) ?? null), now))
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map((p) => ({ ...p, discountCursor: p.discountCursor ?? 0 }));
+  }
+
+  async setDiscountProgress(updates: { productId: string; cursor: number; done: boolean }[]): Promise<void> {
+    for (const u of updates) {
+      const p = this.products.get(u.productId);
+      if (!p) continue;
+      this.products.set(u.productId, u.done ? { ...p, discountPending: false, discountCursor: 0 } : { ...p, discountCursor: u.cursor });
+    }
+  }
+
+  async setBotBlockedMany(ids: number[]): Promise<void> {
+    for (const id of ids) await this.setBotBlocked(id, true);
+  }
+
   // --- Только для тестов и dev: прямое наполнение состояния (нет в интерфейсе Repo). ---
 
   seed(d: {
@@ -314,6 +570,9 @@ export class MemoryRepo implements Repo {
     promotions?: Promotion[];
     payments?: Payment[];
     promoLinks?: PromoLink[];
+    services?: Service[];
+    orders?: Order[];
+    broadcasts?: Broadcast[];
     favorites?: { userId: number; productId: string }[];
   }): void {
     for (const p of d.products ?? []) this.products.set(p.id, { ...p });
@@ -325,6 +584,9 @@ export class MemoryRepo implements Repo {
       this.paymentCreatedAt.set(p.id, this.now());
     }
     for (const l of d.promoLinks ?? []) this.promoLinks.set(l.code, { ...l });
+    for (const x of d.services ?? []) this.services.set(x.id, { ...x });
+    this.orders.push(...(d.orders ?? []).map((o) => ({ ...o })));
+    this.broadcasts.push(...(d.broadcasts ?? []).map((b) => ({ ...b })));
     for (const f of d.favorites ?? []) this.favorites.add(`${f.userId}:${f.productId}`);
   }
 

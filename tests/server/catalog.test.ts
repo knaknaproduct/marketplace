@@ -21,7 +21,7 @@ let n = 0;
 const prod = (over: Partial<ProductRow> & { id: string }): ProductRow => ({
   authorId: null, sectionId: SEC, title: 'Товар', summary: '', description: 'd', coverUrl: null, previewUrls: [],
   price: 100, oldPrice: null, format: 'pdf', kind: 'own', buyUrl: null, status: 'published',
-  createdAt: NOW - 1000 - ++n, fileIds: ['f1'], discountPending: true, ...over,
+  createdAt: NOW - 1000 - ++n, fileIds: ['f1'], discountPending: true, discountCursor: 0, ...over,
 });
 
 function setup() {

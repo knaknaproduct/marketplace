@@ -1,4 +1,4 @@
-import type { Bot } from '../server/bot';
+import type { Bot, Button } from '../server/bot';
 
 /** Подписывает initData так же, как Telegram (Web Crypto). */
 export async function signInitData(
@@ -22,14 +22,14 @@ export async function signInitData(
 }
 
 export type BotCall =
-  | { kind: 'message'; chatId: number; text: string; button?: { text: string; url: string } }
+  | { kind: 'message'; chatId: number; text: string; button?: Button }
   | { kind: 'files'; chatId: number; fileIds: string[]; caption: string };
 
 /** Бот-рекордер для тестов. */
 export class FakeBot implements Bot {
   calls: BotCall[] = [];
   result: 'ok' | 'blocked' = 'ok';
-  async sendMessage(chatId: number, text: string, button?: { text: string; url: string }) {
+  async sendMessage(chatId: number, text: string, button?: Button) {
     this.calls.push({ kind: 'message', chatId, text, button });
     return this.result;
   }

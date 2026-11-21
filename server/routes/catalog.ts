@@ -28,7 +28,7 @@ export type ProductPage = Product & {
 
 /** Единственный путь от серверной строки к клиентскому товару: убирает fileIds и discountPending. */
 export function toPublicProduct(row: ProductRow): Product {
-  const { fileIds: _f, discountPending: _d, ...p } = row;
+  const { fileIds: _f, discountPending: _d, discountCursor: _c, ...p } = row;
   return p;
 }
 

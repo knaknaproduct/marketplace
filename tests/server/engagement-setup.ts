@@ -16,7 +16,7 @@ export const author = (userId: number, trialUntil: number | null, paidUntil: num
 export const prod = (over: Partial<ProductRow> & { id: string }): ProductRow => ({
   authorId: null, sectionId: null, title: 'Товар', summary: '', description: 'd', coverUrl: null, previewUrls: [],
   price: 100, oldPrice: null, format: 'pdf', kind: 'own', buyUrl: null, status: 'published',
-  createdAt: NOW - 1000, fileIds: ['f1'], discountPending: true, ...over,
+  createdAt: NOW - 1000, fileIds: ['f1'], discountPending: true, discountCursor: 0, ...over,
 });
 
 export function setup(adminIds: number[] = []) {

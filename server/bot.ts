@@ -1,7 +1,8 @@
 // Отправка сообщений ботом через Bot API.
 
 export type SendResult = 'ok' | 'blocked';
-export type Button = { text: string; url: string };
+/** web_app (по умолчанию) открывает мини-приложение; url — обычная ссылка (в т.ч. tg://). */
+export type Button = { text: string; url: string; kind?: 'web_app' | 'url' };
 
 export interface Bot {
   sendMessage(chatId: number, text: string, button?: Button): Promise<SendResult>;
@@ -30,7 +31,7 @@ export function telegramBot(token: string): Bot {
       call('sendMessage', {
         chat_id: chatId,
         text,
-        ...(button && { reply_markup: { inline_keyboard: [[{ text: button.text, web_app: { url: button.url } }]] } }),
+        ...(button && { reply_markup: { inline_keyboard: [[button.kind === 'url' ? { text: button.text, url: button.url } : { text: button.text, web_app: { url: button.url } }]] } }),
       }),
     async sendFiles(chatId, fileIds, caption) {
       const cap = [...caption].slice(0, 1024).join(''); // лимит подписи Telegram — 1024 символа

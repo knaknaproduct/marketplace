@@ -23,6 +23,12 @@ test('sendMessage с кнопкой web_app', async () => {
   expect(reqs[0].body.reply_markup.inline_keyboard[0][0]).toEqual({ text: 'Открыть', web_app: { url: 'https://t.me/b/a' } });
 });
 
+test('sendMessage с кнопкой kind=url — обычная url-кнопка (в т.ч. tg://)', async () => {
+  const bot = telegramBot('T');
+  await bot.sendMessage(1, 'hi', { text: 'Написать', url: 'tg://user?id=5', kind: 'url' });
+  expect(reqs[0].body.reply_markup.inline_keyboard[0][0]).toEqual({ text: 'Написать', url: 'tg://user?id=5' });
+});
+
 test('403 и 400 chat not found → blocked; прочее → исключение', async () => {
   const bot = telegramBot('T');
   responder = () => ({ status: 403, body: { description: 'Forbidden: bot was blocked' } });
