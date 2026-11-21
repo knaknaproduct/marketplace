@@ -2,13 +2,10 @@
 import type { Payment } from '../shared/types';
 import type { Deps } from './deps';
 import { alertAdmins, deliverAndAlert } from './delivery';
+import { formatDateMsk } from './dates';
 import { UUID } from './http';
 import { promotionHandler } from './promotions';
 
-const MSK_DATE = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric' });
-
-/** unix-секунды → дд.мм.гггг по Москве. */
-export const formatDateMsk = (sec: number) => MSK_DATE.format(new Date(sec * 1000));
 
 export type PaymentHandler = (deps: Deps, p: Payment) => Promise<void>;
 

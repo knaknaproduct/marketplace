@@ -46,8 +46,12 @@ export interface Repo {
   getPromotion(id: string): Promise<Promotion | null>;
   /** Новое продвижение (при оплате ещё без окна). */
   createPromotion(p: Promotion): Promise<void>;
-  /** Задаёт окно показа продвижения. */
-  setPromotionWindow(id: string, startsAt: number, endsAt: number): Promise<void>;
+  /**
+   * Атомарно выдаёт продвижению окно: ближайшее t ≥ now, где в [t, t+days) занято < slots (slots=null — сразу now);
+   * для top занятость считается в разделе sectionId. Записывает окно и возвращает его.
+   * null — окно уже было (идемпотентность). Бросает, если мест нет вовсе (slots < 1) или промо не найдено.
+   */
+  assignPromotionWindow(promotionId: string, type: Promotion['type'], sectionId: string | null, days: number, slots: number | null, now: number): Promise<{ startsAt: number; endsAt: number } | null>;
   /**
    * Продвижения типа type с окном, пересекающим [from, to): startsAt < to и endsAt > from; без окна не входят.
    * top — только товары раздела sectionId (null — товары без раздела), остальные типы — все.

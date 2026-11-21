@@ -190,12 +190,38 @@ describe('оплата', () => {
     expect(s.bot.calls).toContainEqual(expect.objectContaining({ kind: 'message', chatId: ADMIN, text: 'Оплачен пост в рассылке: «Мой товар»' }));
   });
 
-  test('нет промо по refId → бросает, админам алерт', async () => {
+  test('нет промо по refId → applyPaid шлёт алерт админам', async () => {
     const s = await ready();
-    const { orderId } = await s.buy('top');
-    const payment = (await s.repo.getPayment(orderId!))!;
-    const { handlers } = await import('../../server/payments');
-    await expect(handlers.promotion(s.deps, { ...payment, refId: id(777) })).rejects.toThrow();
+    await s.repo.createPayment({
+      id: id(555), userId: U, kind: 'promotion', refId: id(777), amount: 700, status: 'pending', prodamusId: null, paidAt: null, deliveredAt: null,
+    });
+    expect(await s.pay(id(555))).toBe('applied');
+    expect(s.bot.calls).toContainEqual(
+      expect.objectContaining({ kind: 'message', chatId: ADMIN, text: expect.stringContaining('Оплачено, обработка не удалась: promotion') }),
+    );
+  });
+
+  test('два assignPromotionWindow при slots-1 занятых → разные окна', async () => {
+    const s = await ready();
+    s.fill([NOW + 4 * DAY, NOW + 4 * DAY]); // slots=3, занято 2
+    const mk = async (n: number) => {
+      const pid = id(400 + n);
+      s.repo.seed({ promotions: [{ id: pid, productId: MY, type: 'top', startsAt: null, endsAt: null, paymentId: null }] });
+      return s.repo.assignPromotionWindow(pid, 'top', SEC, 7, 3, NOW);
+    };
+    const [a, b] = await Promise.all([mk(1), mk(2)]);
+    expect(a).toEqual({ startsAt: NOW, endsAt: NOW + 7 * DAY });
+    expect(b).toEqual({ startsAt: NOW + 4 * DAY, endsAt: NOW + 11 * DAY });
+    expect(await s.repo.assignPromotionWindow(id(401), 'top', SEC, 7, 3, NOW)).toBeNull();
+  });
+
+  test('slots<1: offer не предлагает вид, POST → 400', async () => {
+    const s = await ready();
+    s.repo.setTariff({ code: 'top', title: 'Топ раздела', price: 700, days: 7, slots: 0 });
+    const r = await s.call('GET', `/author/promotions/offer?productId=${MY}`);
+    expect(((await r.json()) as { type: string }[]).map((o) => o.type)).toEqual(['banner', 'mailing']);
+    expect((await s.buy('top')).status).toBe(400);
+    expect(await s.repo.hasPromotions(MY)).toBe(false);
   });
 });
 

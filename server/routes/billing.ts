@@ -26,6 +26,7 @@ export async function promotionOffer(ctx: Ctx, deps: Deps, params: URLSearchPara
   for (const type of PROMO_TYPES) {
     const t = await deps.repo.getTariff(type);
     if (!t) continue;
+    if (type !== 'mailing' && t.slots !== null && t.slots < 1) continue; // мест нет вовсе — вид не предлагаем
     out.push({ type, title: t.title, price: t.price, days: t.days, freeFrom: await freeFrom(deps, type, product.sectionId, t.days, ctx.now) });
   }
   return json(200, out);
@@ -41,6 +42,7 @@ export async function buyPromotion(ctx: Ctx, deps: Deps, b: Record<string, unkno
     console.error('buyPromotion: тариф не настроен', type, tariff);
     throw new HttpError(500, 'Продвижение временно недоступно');
   }
+  if (type !== 'mailing' && tariff.slots !== null && tariff.slots < 1) throw new HttpError(400, 'Нет свободных мест для этого продвижения');
   const promotionId = crypto.randomUUID();
   const { payment, url } = await createPayment(deps, ctx.user.id, 'promotion', promotionId, tariff.price, `${tariff.title}: ${product.title}`);
   await deps.repo.createPromotion({ id: promotionId, productId: product.id, type, startsAt: null, endsAt: null, paymentId: payment.id });

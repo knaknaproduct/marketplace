@@ -1,3 +1,4 @@
+import { DAY, earliestSlot } from './slots';
 import type { Collection, EventType, Payment, PromoLink, Promotion, Report, Section, Tariff, User } from '../shared/types';
 import { matchesFilter } from './catalog-filter';
 import { MAX_CATALOG_ROWS, type AuthorRow, type ProductFilter, type ProductRow, type ProductStats, type Repo } from './repo';
@@ -107,12 +108,26 @@ export class MemoryRepo implements Repo {
     this.promotions.push({ ...p });
   }
 
-  async setPromotionWindow(id: string, startsAt: number, endsAt: number): Promise<void> {
-    const p = this.promotions.find((x) => x.id === id);
-    if (p) Object.assign(p, { startsAt, endsAt });
+  async assignPromotionWindow(
+    promotionId: string, type: Promotion['type'], sectionId: string | null, days: number, slots: number | null, now: number,
+  ): Promise<{ startsAt: number; endsAt: number } | null> {
+    const promo = this.promotions.find((x) => x.id === promotionId);
+    if (!promo) throw new Error(`assignPromotionWindow: промо ${promotionId} не найдено`);
+    if (promo.startsAt !== null && promo.endsAt !== null) return null;
+    const occ = this.overlapping(type, sectionId, now, Number.MAX_SAFE_INTEGER) as { startsAt: number; endsAt: number }[];
+    const startsAt = earliestSlot(occ, slots, days, now);
+    if (startsAt === null) throw new Error('assignPromotionWindow: нет свободных мест');
+    const endsAt = startsAt + days * DAY;
+    Object.assign(promo, { startsAt, endsAt });
+    return { startsAt, endsAt };
   }
 
   async promotionsOverlapping(type: Promotion['type'], sectionId: string | null, from: number, to: number): Promise<Promotion[]> {
+    return this.overlapping(type, sectionId, from, to);
+  }
+
+  /** Синхронно (без await): assignPromotionWindow читает и пишет за один синхронный проход — как транзакция. */
+  private overlapping(type: Promotion['type'], sectionId: string | null, from: number, to: number): Promotion[] {
     return this.promotions
       .filter((x) => {
         if (x.type !== type || x.startsAt === null || x.endsAt === null || !(x.startsAt < to && x.endsAt > from)) return false;

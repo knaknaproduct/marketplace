@@ -286,8 +286,15 @@ export class SupabaseRepo implements Repo {
     }));
   }
 
-  async setPromotionWindow(id: string, startsAt: number, endsAt: number): Promise<void> {
-    check(await this.db.from('promotions').update({ starts_at: startsAt, ends_at: endsAt }).eq('id', id));
+  async assignPromotionWindow(
+    promotionId: string, type: Promotion['type'], sectionId: string | null, days: number, slots: number | null, now: number,
+  ): Promise<{ startsAt: number; endsAt: number } | null> {
+    const rows = check(
+      await this.db.rpc('assign_promotion_window', {
+        p_id: promotionId, p_type: type, p_section: type === 'top' ? sectionId : null, p_days: days, p_slots: slots, p_now: now,
+      }),
+    ) as { out_starts: number; out_ends: number }[] | null;
+    return rows && rows[0] ? { startsAt: rows[0].out_starts, endsAt: rows[0].out_ends } : null;
   }
 
   async promotionsOverlapping(type: Promotion['type'], sectionId: string | null, from: number, to: number): Promise<Promotion[]> {
