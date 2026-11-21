@@ -1,0 +1,63 @@
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { loadMe } from './me';
+import { tg } from './telegram';
+
+export type Tab = 'home' | 'catalog' | 'favorites' | 'purchases' | 'profile';
+export type Screen =
+  | { name: 'product'; id: string }
+  | { name: 'section'; id: string }
+  | { name: 'author' }
+  | { name: 'admin' };
+export type Route = { tab: Tab; screen?: Screen };
+
+const HOME: Route = { tab: 'home' };
+let current: Route = HOME;
+const listeners = new Set<() => void>();
+
+function set(next: Route) {
+  current = next;
+  // «Назад» Telegram нужна только на экране поверх вкладки.
+  tg.backButton(next.screen ? back : null);
+  listeners.forEach((l) => l());
+}
+
+function back() {
+  if (current.screen) set({ tab: current.tab });
+}
+
+function go(r: Route) {
+  set(r);
+}
+
+let startHandled = false;
+
+/** Для тестов. */
+export function resetRouter() {
+  current = HOME;
+  startHandled = false;
+  tg.backButton(null);
+}
+
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+
+export function useRoute(): { route: Route; go(r: Route): void; back(): void } {
+  const route = useSyncExternalStore(subscribe, () => current);
+
+  // Старт из бота: p_<id> открывает карточку поверх текущей вкладки (один раз за запуск).
+  useEffect(() => {
+    if (startHandled) return;
+    startHandled = true;
+    loadMe()
+      .then((me) => {
+        if (me.startProduct) set({ tab: current.tab, screen: { name: 'product', id: me.startProduct } });
+      })
+      .catch(() => {
+        /* без /api/me приложение откроется на главной */
+      });
+  }, []);
+
+  return { route, go: useCallback(go, []), back: useCallback(back, []) };
+}
