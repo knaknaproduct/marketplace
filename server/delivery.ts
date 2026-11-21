@@ -22,9 +22,12 @@ export async function deliverPurchase(deps: Deps, p: Payment): Promise<DeliveryR
   return 'delivered';
 }
 
+const ALERT_MAX = 4000;
+
 /** Сообщение всем админам (и в лог); сбой одного админа не мешает остальным. */
 export async function alertAdmins(deps: Deps, text: string): Promise<void> {
   console.error(text);
+  if (text.length > ALERT_MAX) text = text.slice(0, ALERT_MAX - 1) + '…'; // лимит Telegram — 4096
   for (const admin of deps.adminIds) {
     try {
       await deps.bot.sendMessage(admin, text);

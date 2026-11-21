@@ -45,6 +45,22 @@ describe('POST /api/author', () => {
     expect(await repo.getAuthor(7)).toMatchObject({ displayName: 'Иван 2', contactUrl: 'https://t.me/ivan2', paidUntil: 123, remindedFor: 5 });
   });
 
+  test('сохранение профиля не затирает оплату, пришедшую между чтением и записью', async () => {
+    const { call, repo } = setup();
+    await repo.upsertAuthor({ ...author(7, NOW + 10 * DAY), paidUntil: 100 });
+    const orig = repo.getAuthor.bind(repo);
+    repo.getAuthor = async (id: number) => {
+      const r = await orig(id);
+      await repo.extendAuthorPaid(id, 30, NOW); // вебхук оплаты прилетает после чтения профиля
+      return r;
+    };
+    const r = await call('POST', '/author', 7, { displayName: 'Новое имя', contactUrl: 'https://t.me/n' });
+    expect(r.status).toBe(200);
+    const after = (await orig(7))!;
+    expect(after.displayName).toBe('Новое имя');
+    expect(after.paidUntil).toBeGreaterThan(NOW + 29 * DAY);
+  });
+
   test('промо-ссылка trialDays=30 → trialUntil=now+2592000; повтор не продлевает', async () => {
     const { raw, repo } = setup();
     repo.seed({ promoLinks: [{ code: 'promo30', label: 'x', trialDays: 30, createdAt: 1 }] });
@@ -312,10 +328,28 @@ describe('картинки', () => {
     expect((await (await upload(s, 7, png(5), 'image/webp; charset=binary')).json()).url).toMatch(/\.webp$/);
   });
 
-  test('админ без профиля автора → images/admin/', async () => {
+  test('админ без профиля автора, ?for=admin → images/admin/', async () => {
     const s = setup([1]);
-    const { url } = await (await upload(s, 1, png(10))).json();
+    const { url } = await (await upload(s, 1, png(10), 'image/png', 'type=cover&for=admin')).json();
     expect(url).toMatch(/^\/api\/img\/admin\/[0-9a-f-]{36}\.png$/);
+  });
+
+  test('админ, он же автор: ?for=admin → admin/, без — своя папка; обложка из кабинета принимается', async () => {
+    const s = setup([1]);
+    await s.makeAuthor(1);
+    const own = (await (await upload(s, 1, png(10))).json()).url as string;
+    expect(own).toMatch(/^\/api\/img\/1\/[0-9a-f-]{36}\.png$/);
+    const adm = (await (await upload(s, 1, png(10), 'image/png', 'type=cover&for=admin')).json()).url as string;
+    expect(adm).toMatch(/^\/api\/img\/admin\//);
+    const base = { ...valid, coverUrl: own };
+    expect((await s.call('POST', '/author/products', 1, base)).status).toBe(200);
+  });
+
+  test('?for=admin не-админу игнорируется → своя папка', async () => {
+    const s = setup();
+    await s.makeAuthor(7);
+    const { url } = await (await upload(s, 7, png(10), 'image/png', 'type=cover&for=admin')).json();
+    expect(url).toMatch(/^\/api\/img\/7\//);
   });
 
   test('не автор и не админ → 403', async () => {

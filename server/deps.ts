@@ -13,6 +13,8 @@ export type Deps = {
   appLink: string;
   botWebhookSecret: string;
   cronSecret?: string;
+  /** Какая база подключена — для /api/health (по умолчанию memory). */
+  repoKind?: 'supabase' | 'memory';
 };
 
 /** "1, 2" -> [1, 2]; пустые, нечисловые и неположительные/нецелые значения отбрасываются. */

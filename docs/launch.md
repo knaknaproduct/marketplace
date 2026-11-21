@@ -38,7 +38,7 @@ curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 1. В личном кабинете Prodamus создайте магазин; адрес платёжной формы — это `PRODAMUS_SHOP_URL`, секретный ключ — `PRODAMUS_SECRET`.
 2. В настройках платёжной формы (payform) задайте **URL для уведомлений** (вебхук):
    `https://<worker>.workers.dev/api/pay/webhook`
-3. Для самой первой тестовой покупки в Воркере временно нужен демо-режим: секрет `PRODAMUS_ALLOW_DEMO=1`. **Только на время тестовой покупки — потом его обязательно удалить** (`npx wrangler secret delete PRODAMUS_ALLOW_DEMO`).
+3. Для самой первой тестовой покупки в Воркере временно нужен демо-режим: включите его командой `npx wrangler secret put PRODAMUS_ALLOW_DEMO` (значение `1`). **Только на время тестовой покупки — потом его обязательно удалить** (`npx wrangler secret delete PRODAMUS_ALLOW_DEMO`) и проверить, что после удаления демо-оплата перестала проходить.
 
 ## 4. Cloudflare Workers
 
@@ -62,7 +62,7 @@ npx wrangler secret put APP_LINK
    - `APP_LINK` — `https://t.me/<бот>/<приложение>`.
 3. Крон: в `wrangler.jsonc` должен быть **один** триггер `*/10 * * * *`. Второй добавлять не нужно.
 4. Деплой: `npm run deploy`.
-5. Проверка: `curl https://<worker>.workers.dev/api/health` должен ответить `{"ok":true}`.
+5. Проверка: `curl https://<worker>.workers.dev/api/health` должен ответить `{"ok":true,"repo":"supabase"}`. Если там `"repo":"none"` — не заданы `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`, все остальные запросы будут отвечать 500 «База не настроена». `ALLOW_MEMORY_REPO` в проде не ставить (только для локальной разработки через `.dev.vars`).
 6. Вернитесь к шагам 2.5 (вебхук бота) и 3.2 (вебхук Prodamus), если ещё не сделали.
 
 ## 5. Свои продукты (сид)
@@ -89,13 +89,13 @@ SEED_INIT_DATA='<вставьте initData>' npx tsx scripts/seed-own-products.t
 2. «Поделиться» открывает карточку товара.
 3. Автор по промо-ссылке получает пробный период и может опубликовать товар.
 4. Оплатите свой продукт (с `PRODAMUS_ALLOW_DEMO=1`, если нужен демо-режим) — бот пришлёт файлы.
-5. Удалите `PRODAMUS_ALLOW_DEMO` (см. 3.3); повторный деплой не нужен — секреты применяются сразу.
+5. Удалите `PRODAMUS_ALLOW_DEMO` (см. 3.3) и убедитесь, что демо-оплата больше не проходит; повторный деплой не нужен — секреты применяются сразу.
 
 ## Перед выходом в бой — коротко
 
 - [ ] Миграции 0001–0011 применены на боевом проекте
 - [ ] `npm run smoke:repo` пройден на ТЕСТОВОМ проекте
 - [ ] Вебхук бота (`secret_token`) и вебхук Prodamus заданы
-- [ ] `/api/health` отвечает `{"ok":true}`
+- [ ] `/api/health` отвечает `{"ok":true,"repo":"supabase"}`
 - [ ] `PRODAMUS_ALLOW_DEMO` удалён
 - [ ] Один крон `*/10 * * * *`

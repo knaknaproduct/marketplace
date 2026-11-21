@@ -1,5 +1,7 @@
 BOT_TOKEN=
 BOT_WEBHOOK_SECRET=
+# 1 = база в памяти, если Supabase не задан (только локально; в проде НЕ ставить)
+ALLOW_MEMORY_REPO=1
 SUPABASE_URL=
 SUPABASE_SERVICE_ROLE_KEY=
 PRODAMUS_SHOP_URL=

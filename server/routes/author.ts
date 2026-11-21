@@ -1,7 +1,7 @@
 import type { Ctx } from '../auth';
 import type { Deps } from '../deps';
 import { bad, body, HttpError, json, str, UUID } from '../http';
-import type { AuthorRow, ProductRow } from '../repo';
+import type { ProductRow } from '../repo';
 import { buyPromotion, promotionOffer, subscribe } from './billing';
 import { listAuthorOrders, orderService } from './services';
 import { toPublicProduct } from './catalog';
@@ -22,18 +22,13 @@ async function upsertAuthor(ctx: Ctx, deps: Deps, req: Request): Promise<Respons
   const displayName = str(b.displayName, 'displayName', 2, 60);
   const contactUrl = httpsUrl(b.contactUrl, 'contactUrl');
   const cur = await deps.repo.getAuthor(ctx.user.id);
-  let row: AuthorRow;
-  if (cur) {
-    row = { ...cur, displayName, contactUrl };
-  } else {
+  let trialUntil: number | null = null;
+  if (!cur) {
     const link = ctx.user.source ? await deps.repo.getPromoLink(ctx.user.source) : null;
-    row = {
-      userId: ctx.user.id, displayName, avatarUrl: null, contactUrl,
-      trialUntil: link && link.trialDays > 0 ? ctx.now + link.trialDays * DAY : null,
-      paidUntil: null, remindedFor: null, expiredNotifiedFor: null,
-    };
+    trialUntil = link && link.trialDays > 0 ? ctx.now + link.trialDays * DAY : null;
   }
-  await deps.repo.upsertAuthor(row);
+  // Только колонки профиля: целиковая запись затёрла бы оплату, пришедшую параллельно (вебхук/крон).
+  const row = await deps.repo.updateAuthorProfile(ctx.user.id, { displayName, contactUrl }, trialUntil);
   return json(200, toAuthorProfile(row));
 }
 
@@ -75,7 +70,9 @@ async function uploadImage(ctx: Ctx, deps: Deps, req: Request): Promise<Response
   if (!ext) throw new HttpError(415, 'Допустимы JPEG, PNG или WebP');
   const bytes = await readCapped(req, MAX_IMAGE);
   if (bytes.byteLength === 0) throw bad('Пустой файл');
-  const path = `${ctx.isAdmin ? 'admin' : ctx.user.id}/${crypto.randomUUID()}.${ext}`;
+  // Папка admin/ — только для формы товара площадки (?for=admin) и только админу; иначе своя: author-маршруты принимают лишь /api/img/<userId>/.
+  const forAdmin = ctx.isAdmin && new URL(req.url).searchParams.get('for') === 'admin';
+  const path = `${forAdmin ? 'admin' : ctx.user.id}/${crypto.randomUUID()}.${ext}`;
   await deps.repo.putImage(path, bytes, contentType);
   return json(200, { url: `/api/img/${path}` });
 }

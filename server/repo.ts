@@ -51,6 +51,12 @@ export interface Repo {
   /** Авторы по id одним запросом; отсутствующих пропускает. */
   getAuthors(userIds: number[]): Promise<AuthorRow[]>;
   upsertAuthor(a: AuthorRow): Promise<void>;
+  /**
+   * Сохранение профиля автора: у существующего меняет ТОЛЬКО display_name/contact_url (оплата, триал и
+   * отметки крона, записанные параллельно вебхуком или кроном, не трогаются); нового создаёт с trialUntil
+   * (при гонке вставка не перезаписывает чужую строку). Возвращает итоговую строку.
+   */
+  updateAuthorProfile(userId: number, p: { displayName: string; contactUrl: string }, trialUntil: number | null): Promise<AuthorRow>;
   /** Тариф по коду; null, если строки нет. */
   getTariff(code: Tariff['code']): Promise<Tariff | null>;
   listTariffs(): Promise<Tariff[]>;

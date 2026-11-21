@@ -24,8 +24,8 @@ export function imageError(f: File): string | null {
   return null;
 }
 
-async function upload(f: File, type: 'cover' | 'preview'): Promise<string> {
-  return (await api<{ url: string }>(`/api/author/images?type=${type}`, { method: 'POST', body: f, headers: { 'content-type': f.type } })).url;
+async function upload(f: File, type: 'cover' | 'preview', admin?: boolean): Promise<string> {
+  return (await api<{ url: string }>(`/api/author/images?type=${type}${admin ? '&for=admin' : ''}`, { method: 'POST', body: f, headers: { 'content-type': f.type } })).url;
 }
 
 const intOf = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : NaN);
@@ -77,7 +77,7 @@ export function ProductForm({
     setErrors((e) => ({ ...e, [key]: undefined }));
     setBusy(true);
     try {
-      const url = await upload(f, type);
+      const url = await upload(f, type, admin);
       if (type === 'cover') setCoverUrl(url);
       else setPreviews((p) => [...p, url]);
     } catch (e) {

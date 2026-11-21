@@ -56,6 +56,14 @@ test('обложка уходит в /api/author/images?type=cover, показы
   expect(calls[0].path).toBe('/api/author/images?type=cover');
 });
 
+test('админский режим: обложка грузится с &for=admin', async () => {
+  const { calls } = mockApi({ 'POST /api/author/images': { url: '/api/img/admin/abc.png' } });
+  render(<ProductForm admin sections={sections} onSaved={() => {}} onCancel={() => {}} />);
+  fireEvent.change(screen.getByLabelText('Обложка'), { target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+  await screen.findByAltText('Обложка товара');
+  expect(calls[0].path).toBe('/api/author/images?type=cover&for=admin');
+});
+
 test('подписка: пробный период, активна, закончилась с кнопкой оплаты', async () => {
   const day = 86_400;
   const { unmount } = render(<Subscription author={author({ trialUntil: now() + 5 * day })} />);

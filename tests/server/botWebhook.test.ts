@@ -118,7 +118,7 @@ test('/start: товар без файлов → алерт админу; сбо
   expect(s.bot.calls.filter((c) => c.kind === 'files')).toHaveLength(1);
 });
 
-test('/start: сбой приветствия не отменяет досылку; blocked прерывает цикл; не больше 10', async () => {
+test('/start: сбой приветствия не отменяет досылку; blocked прерывает цикл; не больше 5 (бюджет подзапросов)', async () => {
   const s = setup();
   const payments = Array.from({ length: 12 }, (_, i) => paid({ id: id(200 + i), prodamusId: 'p' + i, paidAt: NOW - 100 + i }));
   s.repo.seed({ products: [prod({ id: id(1) })], payments });
@@ -126,7 +126,7 @@ test('/start: сбой приветствия не отменяет досылк
   s.bot.sendMessage = async () => { throw new Error('boom'); };
   const err = vi.spyOn(console, 'error').mockImplementation(() => {});
   expect((await s.send(msg(5, { text: '/start' }))).status).toBe(200);
-  expect(s.bot.calls.filter((c) => c.kind === 'files')).toHaveLength(10);
+  expect(s.bot.calls.filter((c) => c.kind === 'files')).toHaveLength(5);
   err.mockRestore();
   s.bot.calls.length = 0;
   s.bot.sendMessage = orig;

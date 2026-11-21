@@ -36,7 +36,7 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
     try {
       const route = routeOf(req);
       const path = route.join('/');
-      if (req.method === 'GET' && path === 'health') return json(200, { ok: true });
+      if (req.method === 'GET' && path === 'health') return json(200, { ok: true, repo: deps.repoKind ?? 'memory' });
       if (req.method === 'GET' && route[0] === 'img') return await serveImage(deps, route.slice(1).join('/'));
       if (path === 'pay/webhook') return await payWebhook(req, deps);
       if (path === 'bot/webhook') return await botWebhook(req, deps);

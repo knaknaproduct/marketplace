@@ -24,6 +24,19 @@ test('недоставленная покупка: «Получить файлы
   await screen.findByText('Файлы отправлены в чат с ботом');
 });
 
+test('недоставленная покупка: кнопка «Открыть чат с ботом» ведёт на t.me/<бот>?start=', async () => {
+  const tgApp = mockTelegram();
+  mockApi({
+    'GET /api/me': ME,
+    'GET /api/purchases': [{ product: card({ id: 'a', title: 'Недоставленный' }), paidAt: 1_700_000_000, delivered: false }],
+  });
+  render(<Purchases onOpen={() => {}} />);
+  await screen.findByText('Недоставленный');
+  expect(screen.getByText(HINT)).toBeInTheDocument(); // текст подсказки прежний
+  fireEvent.click(await screen.findByRole('button', { name: 'Открыть чат с ботом' }));
+  expect(tgApp.openTelegramLink).toHaveBeenCalledWith('https://t.me/b?start=');
+});
+
 test('пустые покупки и ошибка загрузки', async () => {
   mockApi({ 'GET /api/purchases': [] });
   const { unmount } = render(<Purchases onOpen={() => {}} />);

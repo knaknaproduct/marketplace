@@ -10,6 +10,11 @@ test('верная подпись → пользователь', async () => {
   expect(await verifyInitData(d, TOKEN, NOW)).toEqual({ id: 42, first_name: 'Аня', username: 'anya' });
 });
 
+test('пустой BOT_TOKEN → null (иначе initData подделывает кто угодно, в т.ч. админ)', async () => {
+  const forged = await signInitData('', user, NOW);
+  expect(await verifyInitData(forged, '', NOW)).toBeNull();
+});
+
 test('чужой токен → null', async () => {
   const d = await signInitData('other:token', user, NOW);
   expect(await verifyInitData(d, TOKEN, NOW)).toBeNull();

@@ -39,6 +39,7 @@ export async function verifyInitData(
   nowSec: number,
   maxAgeSec = 86400,
 ): Promise<(TgUser & { startParam?: string }) | null> {
+  if (!botToken) return null; // пустой токен — подпись подделывает кто угодно
   try {
     const params = new URLSearchParams(initData);
     const hash = params.get('hash');

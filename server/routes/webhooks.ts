@@ -106,9 +106,9 @@ async function handleMessage(deps: Deps, m: TgMessage): Promise<void> {
     } catch (e) {
       console.error('bot webhook: greeting failed', e);
     }
-    // Купил, пока бот был заблокирован → досылаем (не больше 10 за раз, остальное — следующим /start).
+    // Купил, пока бот был заблокирован → досылаем (не больше 5 за раз — бюджет 50 подзапросов Workers, остальное — следующим /start).
     try {
-      for (const p of (await deps.repo.undeliveredPurchases(from.id)).slice(0, 10)) {
+      for (const p of (await deps.repo.undeliveredPurchases(from.id)).slice(0, 5)) {
         if ((await deliverAndAlert(deps, p)) === 'blocked') break;
       }
     } catch (e) {

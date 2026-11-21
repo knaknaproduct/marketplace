@@ -184,6 +184,19 @@ test('sendFiles бросает при оплате: оплата остаётс�
   err.mockRestore();
 });
 
+test('алерт админам обрезается до 4000 символов (лимит Telegram 4096)', async () => {
+  const s = setup();
+  s.repo.seed({ products: [prod({ id: id(1), title: 'Гайд', price: 500 })] });
+  const err = silent();
+  const o = orderOf((await buy(s, id(1))).body.url!);
+  s.bot.sendFiles = async () => { throw new Error('x'.repeat(10_000)); };
+  await s.pay(o);
+  const [t] = adminTexts(s);
+  expect(t.length).toBe(4000);
+  expect(t.startsWith('Оплачено, выдача не удалась')).toBe(true);
+  err.mockRestore();
+});
+
 test('resend: sendFiles бросает → 200 {delivered:false} и алерт; no_files → алерт', async () => {
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 }), prod({ id: id(2), title: 'Пусто', price: 500 })] });

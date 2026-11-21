@@ -116,6 +116,25 @@ export async function runRepoContract(makeRepo: () => Promise<Repo>, opts: Contr
     assert.deepEqual(await repo.getAuthor(id), next);
   });
 
+  await step('authors: updateAuthorProfile не затирает paid_until / отметки (после extendAuthorPaid)', async () => {
+    const id = await mkUser();
+    const row: AuthorRow = { userId: id, displayName: 'Имя', avatarUrl: null, contactUrl: 'https://t.me/u', trialUntil: null, paidUntil: null, remindedFor: null, expiredNotifiedFor: null };
+    await repo.upsertAuthor(row);
+    createdAuthors.add(id);
+    const paid = await repo.extendAuthorPaid(id, 30, FUT);
+    assert.ok(paid !== null);
+    const saved = await repo.updateAuthorProfile(id, { displayName: 'Профиль', contactUrl: 'https://t.me/new' }, 12345);
+    assert.deepEqual(saved, { ...row, displayName: 'Профиль', contactUrl: 'https://t.me/new', paidUntil: paid });
+    assert.deepEqual(await repo.getAuthor(id), saved);
+    // новый автор: вставляется с trialUntil
+    const fresh = await mkUser();
+    createdAuthors.add(fresh);
+    const made = await repo.updateAuthorProfile(fresh, { displayName: 'Новый', contactUrl: 'https://t.me/n' }, FUT + 7);
+    assert.deepEqual(made, { userId: fresh, displayName: 'Новый', avatarUrl: null, contactUrl: 'https://t.me/n', trialUntil: FUT + 7, paidUntil: null, remindedFor: null, expiredNotifiedFor: null });
+    // повтор не меняет триал
+    assert.equal((await repo.updateAuthorProfile(fresh, { displayName: 'Новый2', contactUrl: 'https://t.me/n' }, FUT + 99)).trialUntil, FUT + 7);
+  });
+
   await step('tariffs: listTariffs', async () => {
     const all = await repo.listTariffs();
     assert.ok(['sub', 'top', 'banner', 'mailing'].every((c) => all.some((t) => t.code === c)));

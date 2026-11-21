@@ -261,6 +261,18 @@ export class SupabaseRepo implements Repo {
     check(await this.db.from('authors').upsert(fromAuthor(a), { onConflict: 'user_id' }));
   }
 
+  async updateAuthorProfile(userId: number, p: { displayName: string; contactUrl: string }, trialUntil: number | null): Promise<AuthorRow> {
+    // Вставка «on conflict do nothing» (новый автор), затем апдейт только колонок профиля:
+    // paid_until/trial_until/отметки крона, записанные параллельно, остаются как есть.
+    const fresh: AuthorRow = { userId, displayName: p.displayName, avatarUrl: null, contactUrl: p.contactUrl, trialUntil, paidUntil: null, remindedFor: null, expiredNotifiedFor: null };
+    check(await this.db.from('authors').upsert(fromAuthor(fresh), { onConflict: 'user_id', ignoreDuplicates: true }));
+    const r = check(
+      await this.db.from('authors').update({ display_name: p.displayName, contact_url: p.contactUrl }).eq('user_id', userId).select(AUTHOR_COLS).maybeSingle(),
+    ) as AuthorDbRow | null;
+    if (!r) throw new Error('updateAuthorProfile: автор не найден после вставки');
+    return toAuthor(r);
+  }
+
   async listTariffs(): Promise<Tariff[]> {
     const rows = check(await this.db.from('tariffs').select('code, title, price, days, slots')) as Tariff[];
     return rows.map((r) => ({ code: r.code, title: r.title, price: Number(r.price), days: Number(r.days), slots: r.slots === null ? null : Number(r.slots) }));

@@ -3,7 +3,7 @@ import { telegramBot } from '../server/bot';
 import { parseAdminIds, type Deps } from '../server/deps';
 import { runCron } from '../server/cron';
 import { makeHandler } from '../server/handler';
-import { pickRepo } from './pick-repo';
+import { noDbHandler, pickRepo } from './pick-repo';
 
 export interface Env {
   ASSETS: Fetcher;
@@ -11,6 +11,8 @@ export interface Env {
   BOT_WEBHOOK_SECRET: string;
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
+  /** 1 — разрешить MemoryRepo (только локальная разработка). */
+  ALLOW_MEMORY_REPO?: string;
   PRODAMUS_SHOP_URL: string;
   PRODAMUS_SECRET: string;
   PRODAMUS_ALLOW_DEMO?: string;
@@ -19,13 +21,20 @@ export interface Env {
   APP_LINK: string;
 }
 
-let cached: { deps: Deps; handler: (req: Request) => Promise<Response> } | undefined;
+let cached: { deps: Deps | null; handler: (req: Request) => Promise<Response> } | undefined;
 
-/** Собирается один раз на изолят (общие deps для запросов и крона). Repo: Supabase при заданных секретах, иначе память (локально). */
+/** Собирается один раз на изолят (общие deps для запросов и крона). Repo: Supabase при заданных секретах; память — только при ALLOW_MEMORY_REPO=1 (локально); иначе API отвечает 500. */
 function getApp(env: Env) {
   if (!cached) {
+    const picked = pickRepo(env);
+    if (picked.kind === 'none') {
+      console.error('SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY не заданы (и ALLOW_MEMORY_REPO!=1): база не настроена');
+      cached = { deps: null, handler: noDbHandler() };
+      return cached;
+    }
     const deps: Deps = {
-      repo: pickRepo(env),
+      repo: picked.repo,
+      repoKind: picked.kind,
       bot: telegramBot(env.BOT_TOKEN),
       botToken: env.BOT_TOKEN,
       now: () => Math.floor(Date.now() / 1000),
@@ -47,6 +56,8 @@ export default {
   },
   async scheduled(_event: unknown, env: Env): Promise<void> {
     // Крон-триггер (wrangler.jsonc): те же deps, что у запросов. Ошибка уходит в логи Workers.
-    await runCron(getApp(env).deps);
+    const { deps } = getApp(env);
+    if (!deps) throw new Error('База не настроена: крон пропущен');
+    await runCron(deps);
   },
 };

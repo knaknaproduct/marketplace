@@ -62,6 +62,15 @@ export class MemoryRepo implements Repo {
     this.authors.set(a.userId, { ...a });
   }
 
+  async updateAuthorProfile(userId: number, p: { displayName: string; contactUrl: string }, trialUntil: number | null): Promise<AuthorRow> {
+    const cur = this.authors.get(userId);
+    const row: AuthorRow = cur
+      ? { ...cur, displayName: p.displayName, contactUrl: p.contactUrl }
+      : { userId, displayName: p.displayName, avatarUrl: null, contactUrl: p.contactUrl, trialUntil, paidUntil: null, remindedFor: null, expiredNotifiedFor: null };
+    await this.upsertAuthor(row);
+    return { ...row };
+  }
+
   /** Те же 4 тарифа, что засеяны в 0001_init.sql. */
   private tariffs: Tariff[] = [
     { code: 'sub', title: 'Подписка автора', price: 500, days: 30, slots: null },
