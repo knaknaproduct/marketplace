@@ -8,7 +8,7 @@ const validOwn = { title: 'Шаблон бюджета', summary: 'Таблиц�
 test('любой /api/admin/* не-админу → 403', async () => {
   const s = marketSetup();
   const cases: [string, string, unknown?][] = [
-    ['GET', '/admin/sections'], ['POST', '/admin/sections', {}], ['PATCH', `/admin/sections/${id(1)}`, {}], ['DELETE', `/admin/sections/${id(1)}`],
+    ['GET', '/admin/sections'], ['GET', '/admin/products'], ['GET', '/admin/tariffs'], ['POST', '/admin/sections', {}], ['PATCH', `/admin/sections/${id(1)}`, {}], ['DELETE', `/admin/sections/${id(1)}`],
     ['GET', '/admin/collections'], ['POST', '/admin/collections', {}], ['GET', '/admin/services'], ['POST', '/admin/services', {}],
     ['PATCH', '/admin/tariffs/sub', {}], ['POST', '/admin/promo-links', {}], ['GET', '/admin/promo-links'],
     ['POST', '/admin/products', {}], ['PATCH', `/admin/products/${id(1)}`, {}], ['POST', `/admin/products/${id(1)}/block`],
@@ -306,4 +306,14 @@ test('промо админа: товар должен быть опублико
   s.repo.seed({ products: [prod({ id: id(1), status: 'draft' }), prod({ id: id(2), status: 'blocked' }), prod({ id: id(3) })] });
   for (const n of [1, 2]) expect((await s.admin('POST', '/admin/promotions', { productId: id(n), type: 'top', days: 3 })).status).toBe(400);
   expect((await s.admin('POST', '/admin/promotions', { productId: id(3), type: 'top', days: 3 })).status).toBe(200);
+});
+
+test('GET /admin/products: свои товары всех статусов с fileIds, без чужих; GET /admin/tariffs: все четыре', async () => {
+  const s = marketSetup();
+  s.repo.seed({ products: [prod({ id: id(1), authorId: null, kind: 'own', status: 'draft', fileIds: [] }), prod({ id: id(2), authorId: null, kind: 'own', status: 'blocked', fileIds: ['f'] }), prod({ id: id(3), authorId: 1, kind: 'external', buyUrl: 'https://x' })] });
+  const list = (await (await s.admin('GET', '/admin/products')).json()) as { id: string; status: string; fileIds: string[] }[];
+  expect(list.map((x) => x.id).sort()).toEqual([id(1), id(2)]);
+  expect(list.find((x) => x.id === id(2))).toMatchObject({ status: 'blocked', fileIds: ['f'] });
+  const t = (await (await s.admin('GET', '/admin/tariffs')).json()) as Tariff[];
+  expect(t.map((x) => x.code).sort()).toEqual(['banner', 'mailing', 'sub', 'top']);
 });

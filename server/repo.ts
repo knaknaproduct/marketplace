@@ -53,6 +53,7 @@ export interface Repo {
   upsertAuthor(a: AuthorRow): Promise<void>;
   /** Тариф по коду; null, если строки нет. */
   getTariff(code: Tariff['code']): Promise<Tariff | null>;
+  listTariffs(): Promise<Tariff[]>;
   /**
    * Атомарно: paid_until = max(now, paid_until, trial_until) + days*86400; возвращает новое значение.
    * null — автора нет. Не через upsertAuthor: целиковая запись теряет параллельные изменения.
@@ -129,6 +130,8 @@ export interface Repo {
   deleteProduct(authorId: number | null, id: string): Promise<boolean>;
   /** Все товары автора во всех статусах, новые первыми. */
   listAuthorProducts(authorId: number): Promise<ProductRow[]>;
+  /** Свои товары площадки (kind='own', без автора) любого статуса, новые первыми. */
+  listOwnProducts(): Promise<ProductRow[]>;
   /** Есть ли у товара строки promotions (FK restrict не даёт его удалить). */
   hasPromotions(productId: string): Promise<boolean>;
   /** Событий с at >= since по каждому товару автора (нули включены). */

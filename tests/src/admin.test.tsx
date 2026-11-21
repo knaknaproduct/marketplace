@@ -2,11 +2,13 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { useRoute } from '../../src/lib/router';
 import { AdminHome } from '../../src/screens/admin/AdminHome';
 import { Broadcast } from '../../src/screens/admin/Broadcast';
+import { Product } from '../../src/screens/Product';
+import { Tariffs } from '../../src/screens/admin/Tariffs';
 import { CatalogAdmin } from '../../src/screens/admin/CatalogAdmin';
 import { Orders } from '../../src/screens/admin/Orders';
 import { PromoLinks } from '../../src/screens/admin/PromoLinks';
 import { Reports } from '../../src/screens/admin/Reports';
-import { cleanup, ME, mockApi, mockTelegram } from './helpers';
+import { cleanup, ME, mockApi, mockTelegram, page } from './helpers';
 
 beforeEach(() => void mockTelegram());
 afterEach(cleanup);
@@ -120,26 +122,109 @@ test('рассылка: 0 получателей — отправить нель
   expect(screen.queryByRole('button', { name: 'Да, отправить' })).not.toBeInTheDocument();
 });
 
-test('свой товар: публикация без файлов не уходит на сервер, с файлами — уходит с fileIds', async () => {
+const own = (over: Record<string, unknown> = {}) => ({
+  id: 'p1', authorId: null, sectionId: null, title: 'Шаблон', summary: 'Короткое описание товара', description: '', coverUrl: null, previewUrls: [],
+  price: 300, oldPrice: null, format: 'pdf', kind: 'own', buyUrl: null, status: 'draft', createdAt: 1, fileIds: [], ...over,
+});
+
+test('свой черновик виден в списке; file_id + «Опубликовать» → PATCH с fileIds и status published', async () => {
   const { calls } = mockApi({
     'GET /api/admin/sections': [],
     'GET /api/admin/collections': [],
-    'GET /api/products': { items: [], next: null },
-    'POST /api/admin/products': { id: 'p1' },
+    'GET /api/admin/products': [own()],
+    'PATCH /api/admin/products/p1': own({ status: 'published', fileIds: ['AAA', 'BBB'] }),
+  });
+  render(<CatalogAdmin />);
+  expect(await screen.findByText(/Черновик/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Управлять' }));
+  fill(/Файлы/, 'AAA\n BBB \n');
+  fireEvent.click(screen.getByRole('button', { name: 'Опубликовать' }));
+  await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')).toBeTruthy());
+  expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ fileIds: ['AAA', 'BBB'], status: 'published' });
+});
+
+test('публикация без файлов: ошибка сервера показывается; заблокированный — кнопка «Разблокировать»', async () => {
+  const { calls } = mockApi({
+    'GET /api/admin/sections': [],
+    'GET /api/admin/collections': [],
+    'GET /api/admin/products': [own(), own({ id: 'p2', title: 'Бан', status: 'blocked' })],
+    'PATCH /api/admin/products/p1': { __status: 400, error: 'Для публикации своего товара нужны файлы' },
+    'POST /api/admin/products/p2/unblock': own({ id: 'p2', status: 'draft' }),
+  });
+  render(<CatalogAdmin />);
+  const open = await screen.findAllByRole('button', { name: 'Управлять' });
+  fireEvent.click(open[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Опубликовать' }));
+  expect(await screen.findByText('Для публикации своего товара нужны файлы')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Управлять' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Разблокировать' }));
+  await waitFor(() => expect(calls.some((c) => c.path === '/api/admin/products/p2/unblock')).toBe(true));
+});
+
+test('новый свой товар: форма автора в режиме админа — файлы, без ссылки на покупку; публикация без файлов не уходит', async () => {
+  const { calls } = mockApi({
+    'GET /api/admin/sections': [],
+    'GET /api/admin/collections': [],
+    'GET /api/admin/products': [],
+    'POST /api/admin/products': own(),
   });
   render(<CatalogAdmin />);
   fireEvent.click(await screen.findByRole('button', { name: '+ Свой товар' }));
+  expect(screen.queryByLabelText('Ссылка на покупку')).not.toBeInTheDocument();
   fill('Название', 'Шпаргалка');
   fill('Краткое описание', 'Короткое описание товара');
   fill('Цена, ₽', '300');
-  fireEvent.click(screen.getByLabelText('Опубликовать'));
+  fireEvent.click(screen.getByLabelText('Опубликовать в каталоге'));
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
   expect(await screen.findByText('Для публикации нужен хотя бы один файл')).toBeInTheDocument();
   expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
-  fill('Файлы (по одному file_id в строке)', 'AAA\n BBB \n');
+  fill(/Файлы/, 'AAA\nBBB');
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
   await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toBeTruthy());
   expect(calls.find((c) => c.method === 'POST')!.body).toMatchObject({ title: 'Шпаргалка', price: 300, status: 'published', fileIds: ['AAA', 'BBB'] });
+});
+
+test('тарифы: поля с текущими значениями, уходит только изменённое; «без лимита» → slots null', async () => {
+  const tariffs = [
+    { code: 'sub', title: 'Подписка', price: 990, days: 30, slots: null },
+    { code: 'top', title: 'Топ', price: 500, days: 7, slots: 3 },
+  ];
+  const { calls } = mockApi({
+    'GET /api/admin/tariffs': tariffs,
+    'PATCH /api/admin/tariffs/top': () => ({ ...tariffs[1], price: 600 }),
+  });
+  render(<Tariffs />);
+  expect(await screen.findByLabelText('Цена, ₽ (Топ раздела)')).toHaveValue('500');
+  fill('Цена, ₽ (Топ раздела)', '600');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Сохранить тариф' })[1]);
+  await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')).toBeTruthy());
+  expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ price: 600 });
+  expect(await screen.findByText(/Сейчас: 600/)).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Без лимита мест'));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Сохранить тариф' })[1]);
+  await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2));
+  expect(calls.filter((c) => c.method === 'PATCH')[1].body).toEqual({ slots: null });
+});
+
+test('экран товара: админ видит «Заблокировать» и блокирует, обычный пользователь — нет', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const { calls } = mockApi({
+    'GET /api/me': { ...ME, isAdmin: true },
+    'GET /api/products/p1': page(),
+    'POST /api/admin/products/p1/block': page({ status: 'blocked' }),
+  });
+  const { unmount } = render(<Product id="p1" onOpen={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Заблокировать' }));
+  expect(await screen.findByText('Товар заблокирован')).toBeInTheDocument();
+  expect(calls.some((c) => c.path === '/api/admin/products/p1/block')).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Заблокировать' })).not.toBeInTheDocument();
+  unmount();
+  cleanup();
+  mockTelegram();
+  mockApi({ 'GET /api/products/p1': page() });
+  render(<Product id="p1" onOpen={() => {}} />);
+  await screen.findByText('Сон за 14 вечеров');
+  expect(screen.queryByRole('button', { name: 'Заблокировать' })).not.toBeInTheDocument();
 });
 
 test('админка: пункты меню открывают подэкраны через роутер', async () => {

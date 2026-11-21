@@ -116,6 +116,11 @@ export async function runRepoContract(makeRepo: () => Promise<Repo>, opts: Contr
     assert.deepEqual(await repo.getAuthor(id), next);
   });
 
+  await step('tariffs: listTariffs', async () => {
+    const all = await repo.listTariffs();
+    assert.ok(['sub', 'top', 'banner', 'mailing'].every((c) => all.some((t) => t.code === c)));
+  });
+
   await step('tariffs: getTariff / updateTariff (с восстановлением)', async () => {
     for (const code of ['sub', 'top', 'banner', 'mailing'] as const) {
       const t = await repo.getTariff(code);
@@ -520,6 +525,17 @@ export async function runRepoContract(makeRepo: () => Promise<Repo>, opts: Contr
   });
 
   // ---------------------------------------------------------------- кабинет автора: товары
+  await step('products: listOwnProducts — свои любого статуса, без товаров авторов', async () => {
+    const author = await mkAuthor(null, null);
+    const draft = await mkProduct({ status: 'draft', fileIds: [] });
+    const blocked = await mkProduct({ status: 'blocked', fileIds: ['f1'] });
+    const ext = await mkProduct({ authorId: author, kind: 'external', buyUrl: 'https://x' });
+    const got = await repo.listOwnProducts();
+    assert.ok(ids(got).includes(draft.id) && ids(got).includes(blocked.id));
+    assert.ok(!ids(got).includes(ext.id));
+    assert.deepEqual(got.find((r) => r.id === blocked.id)?.fileIds, ['f1']);
+  });
+
   await step('products: create / update (владелец, blocked) / adminUpdate / delete (каскады) / listAuthorProducts', async () => {
     const a = await mkAuthor(null, null);
     const b = await mkAuthor(null, null);

@@ -4,7 +4,7 @@ import { ProductCard, discountOf, formatLabel, formatPrice } from '../components
 import { ReportDialog } from '../components/ReportDialog';
 import { ErrorBox, Loading } from '../components/Status';
 import { api } from '../lib/api';
-import { loadMe } from '../lib/me';
+import { loadMe, useMe } from '../lib/me';
 import { tg } from '../lib/telegram';
 import { errorText, useLoad } from '../lib/useLoad';
 
@@ -17,6 +17,8 @@ export function Product({ id, onOpen }: { id: string; onOpen(id: string): void }
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [report, setReport] = useState(false);
   const [shot, setShot] = useState(0);
+  const { me } = useMe();
+  const [blocked, setBlocked] = useState(false);
 
   // Вернулись из оплаты — подтягиваем «куплено».
   useEffect(() => {
@@ -29,6 +31,15 @@ export function Product({ id, onOpen }: { id: string; onOpen(id: string): void }
   if (!p) return <Loading />;
 
   const fail = (e: unknown) => setNote({ text: errorText(e), bad: true });
+
+  async function block() {
+    if (!window.confirm('Заблокировать товар? Он пропадёт из каталога.')) return;
+    await run(async () => {
+      await api(`/api/admin/products/${id}/block`, { method: 'POST' });
+      setBlocked(true);
+      setNote({ text: 'Товар заблокирован' });
+    });
+  }
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -162,6 +173,12 @@ export function Product({ id, onOpen }: { id: string; onOpen(id: string): void }
             Пожаловаться
           </button>
         </div>
+      )}
+
+      {me?.isAdmin && p.status !== 'blocked' && !blocked && (
+        <button className="link del" disabled={busy} onClick={block}>
+          Заблокировать
+        </button>
       )}
 
       {note && (

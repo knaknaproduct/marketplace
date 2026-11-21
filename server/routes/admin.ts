@@ -343,12 +343,14 @@ export async function adminRoute(ctx: Ctx, deps: Deps, req: Request, route: stri
         remove: (i) => deps.repo.deleteService(i),
       });
     case 'tariffs':
+      if (len === 2 && m === 'GET') return json(200, await deps.repo.listTariffs());
       if (len === 3) return patchTariff(deps, req, id);
       break;
     case 'promo-links':
       if (len === 2) return promoLinks(deps, req);
       break;
     case 'products':
+      if (len === 2 && m === 'GET') return json(200, (await deps.repo.listOwnProducts()).map((r) => ({ ...toPublicProduct(r), fileIds: r.fileIds })));
       if (len === 2 && m === 'POST') return createOwnProduct(ctx, deps, req);
       if (len === 3 && m === 'PATCH') return patchOwnProduct(deps, req, id);
       if (len === 4 && m === 'POST' && (act === 'block' || act === 'unblock')) return setBlocked(deps, id, act === 'block');

@@ -30,16 +30,23 @@ async function upload(f: File, type: 'cover' | 'preview'): Promise<string> {
 
 const intOf = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : NaN);
 
-type Errors = Partial<Record<'title' | 'summary' | 'price' | 'oldPrice' | 'buyUrl' | 'cover' | 'previews' | 'form', string>>;
+type Errors = Partial<Record<'files' | 'title' | 'summary' | 'price' | 'oldPrice' | 'buyUrl' | 'cover' | 'previews' | 'form', string>>;
+
+/** Свой товар площадки (админ): к обычному товару добавлены file_id файлов. */
+export type AdminProduct = Product & { fileIds: string[] };
+const fileLines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
 export function ProductForm({
+  admin,
   product,
   sections,
   onSaved,
   onCancel,
   onDeleted,
 }: {
-  product?: Product;
+  /** Режим админа: сохранение в /api/admin/products, поле «Файлы», ссылка на покупку не обязательна. */
+  admin?: boolean;
+  product?: Product | AdminProduct;
   sections: Section[];
   onSaved(p: Product): void;
   onCancel(): void;
@@ -56,6 +63,7 @@ export function ProductForm({
   const [coverUrl, setCoverUrl] = useState<string | null>(product?.coverUrl ?? null);
   const [previews, setPreviews] = useState<string[]>(product?.previewUrls ?? []);
   const [publish, setPublish] = useState(product ? product.status === 'published' : false);
+  const [files, setFiles] = useState(((product as AdminProduct | undefined)?.fileIds ?? []).join('\n'));
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
   const blocked = product?.status === 'blocked';
@@ -90,7 +98,8 @@ export function ProductForm({
       if (!Number.isInteger(o) || o < 1) e.oldPrice = 'Старая цена — целое число';
       else if (Number.isInteger(p) && o <= p) e.oldPrice = 'Старая цена должна быть больше цены';
     }
-    e.buyUrl = linkError(buyUrl) ?? (publish && !buyUrl.trim() ? 'Для публикации укажите, где купить' : undefined);
+    if (admin && publish && fileLines(files).length === 0) e.files = 'Для публикации нужен хотя бы один файл';
+    e.buyUrl = linkError(buyUrl) ?? (!admin && publish && !buyUrl.trim() ? 'Для публикации укажите, где купить' : undefined);
     return Object.fromEntries(Object.entries(e).filter(([, v]) => v)) as Errors;
   }
 
@@ -105,10 +114,12 @@ export function ProductForm({
       sectionId: sectionId || null, format, price: intOf(price), oldPrice: oldPrice.trim() ? intOf(oldPrice) : null,
       buyUrl: buyUrl.trim() || null, coverUrl, previewUrls: previews,
     };
+    if (admin) input.fileIds = fileLines(files);
     if (!blocked) input.status = publish ? 'published' : 'draft';
     setBusy(true);
     try {
-      const saved = await api<Product>(product ? `/api/author/products/${product.id}` : '/api/author/products', {
+      const base = admin ? '/api/admin/products' : '/api/author/products';
+      const saved = await api<Product>(product ? `${base}/${product.id}` : base, {
         method: product ? 'PATCH' : 'POST',
         body: JSON.stringify(input),
       });
@@ -162,8 +173,14 @@ export function ProductForm({
         {err('price')}
         <label className="field"><span>Старая цена, ₽</span><input inputMode="numeric" value={oldPrice} onChange={(e) => setOldPrice(e.target.value)} /></label>
         {err('oldPrice')}
-        <label className="field"><span>Ссылка на покупку</span><input type="url" inputMode="url" placeholder="https://" value={buyUrl} maxLength={500} onChange={(e) => setBuyUrl(e.target.value)} /></label>
-        {err('buyUrl')}
+        {admin && (
+          <>
+            <label className="field"><span>Файлы (по одному file_id в строке)</span><textarea rows={3} value={files} onChange={(e) => setFiles(e.target.value)} /></label>
+            {err('files')}
+          </>
+        )}
+        {!admin && <label className="field"><span>Ссылка на покупку</span><input type="url" inputMode="url" placeholder="https://" value={buyUrl} maxLength={500} onChange={(e) => setBuyUrl(e.target.value)} /></label>}
+        {!admin && err('buyUrl')}
       </div>
 
       <div className="block">

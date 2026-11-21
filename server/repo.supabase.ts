@@ -261,6 +261,11 @@ export class SupabaseRepo implements Repo {
     check(await this.db.from('authors').upsert(fromAuthor(a), { onConflict: 'user_id' }));
   }
 
+  async listTariffs(): Promise<Tariff[]> {
+    const rows = check(await this.db.from('tariffs').select('code, title, price, days, slots')) as Tariff[];
+    return rows.map((r) => ({ code: r.code, title: r.title, price: Number(r.price), days: Number(r.days), slots: r.slots === null ? null : Number(r.slots) }));
+  }
+
   async getTariff(code: Tariff['code']): Promise<Tariff | null> {
     const r = check(
       await this.db.from('tariffs').select('code, title, price, days, slots').eq('code', code).maybeSingle(),
@@ -569,6 +574,13 @@ export class SupabaseRepo implements Repo {
     const q = this.db.from('products').delete().eq('id', id);
     const rows = check(await (authorId === null ? q.is('author_id', null) : q.eq('author_id', authorId)).select('id')) as { id: string }[];
     return rows.length > 0;
+  }
+
+  async listOwnProducts(): Promise<ProductRow[]> {
+    const rows = check(
+      await this.db.from('products').select('*').is('author_id', null).eq('kind', 'own').order('created_at', { ascending: false }).limit(MAX_CATALOG_ROWS),
+    ) as ProductDbRow[];
+    return rows.map(toProductRow);
   }
 
   async listAuthorProducts(authorId: number): Promise<ProductRow[]> {

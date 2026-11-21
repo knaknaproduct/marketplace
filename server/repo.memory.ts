@@ -70,6 +70,10 @@ export class MemoryRepo implements Repo {
     { code: 'mailing', title: 'Рассылка', price: 1000, days: 0, slots: null },
   ];
 
+  async listTariffs(): Promise<Tariff[]> {
+    return this.tariffs.map((t) => ({ ...t }));
+  }
+
   async getTariff(code: Tariff['code']): Promise<Tariff | null> {
     const t = this.tariffs.find((x) => x.code === code);
     return t ? { ...t } : null;
@@ -302,6 +306,10 @@ export class MemoryRepo implements Repo {
     this.eventLog = this.eventLog.filter((e) => e.productId !== id);
     this.reports = this.reports.filter((r) => r.productId !== id);
     return true;
+  }
+
+  async listOwnProducts(): Promise<ProductRow[]> {
+    return [...this.products.values()].filter((p) => p.authorId === null && p.kind === 'own').sort((a, b) => b.createdAt - a.createdAt).map((p) => ({ ...p }));
   }
 
   async listAuthorProducts(authorId: number): Promise<ProductRow[]> {
