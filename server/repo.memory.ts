@@ -549,12 +549,26 @@ export class MemoryRepo implements Repo {
       .map((p) => ({ ...p, discountCursor: p.discountCursor ?? 0 }));
   }
 
-  async setDiscountProgress(updates: { productId: string; cursor: number; done: boolean }[]): Promise<void> {
+  async setDiscountProgress(
+    updates: { productId: string; cursor: number; done: boolean; expectedCursor: number; expectedPrice: number }[],
+  ): Promise<void> {
     for (const u of updates) {
       const p = this.products.get(u.productId);
-      if (!p) continue;
+      if (!p || (p.discountCursor ?? 0) !== u.expectedCursor || p.price !== u.expectedPrice) continue; // CAS
       this.products.set(u.productId, u.done ? { ...p, discountPending: false, discountCursor: 0 } : { ...p, discountCursor: u.cursor });
     }
+  }
+
+  private cronLockedUntil = 0;
+
+  async tryCronLock(now: number, ttl: number): Promise<boolean> {
+    if (this.cronLockedUntil >= now) return false;
+    this.cronLockedUntil = now + ttl;
+    return true;
+  }
+
+  async releaseCronLock(): Promise<void> {
+    this.cronLockedUntil = 0;
   }
 
   async setBotBlockedMany(ids: number[]): Promise<void> {

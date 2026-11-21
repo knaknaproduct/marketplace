@@ -61,7 +61,7 @@ function parseService(b: Record<string, unknown>, create: boolean): Partial<Omit
   if (create || given(b, 'title')) out.title = str(b.title, 'title', 1, 100);
   if (given(b, 'description')) out.description = str(b.description, 'description', 0, 1000);
   else if (create) out.description = '';
-  if (create || given(b, 'price')) out.price = int(b.price, 'price', 0, 1_000_000);
+  if (create || given(b, 'price')) out.price = int(b.price, 'price', 1, 1_000_000);
   if (given(b, 'active')) {
     if (typeof b.active !== 'boolean') throw bad('active: ожидается true/false');
     out.active = b.active;
@@ -161,6 +161,7 @@ async function createOwnProduct(ctx: Ctx, deps: Deps, req: Request): Promise<Res
   const raw = await body(req);
   const input = parseProductInput(raw, null, await sectionIds(deps), 'admin', { requireBuyUrl: false });
   const fileIds = raw.fileIds === undefined ? [] : parseFileIds(raw.fileIds);
+  if (input.status === 'published' && fileIds.length === 0) throw bad('Для публикации своего товара нужны файлы');
   const row = await deps.repo.createProduct({
     ...input, id: crypto.randomUUID(), authorId: null, kind: 'own', createdAt: ctx.now, fileIds, discountPending: false, discountCursor: 0,
   });
@@ -177,6 +178,7 @@ async function patchOwnProduct(deps: Deps, req: Request, id: string): Promise<Re
   const next = parseProductInput(raw, base, await sectionIds(deps), 'admin', { requireBuyUrl: false });
   const patch: Partial<ProductRow> = Object.fromEntries(PRODUCT_INPUT_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, next[k]]));
   if (raw.fileIds !== undefined) patch.fileIds = parseFileIds(raw.fileIds);
+  if (next.status === 'published' && (patch.fileIds ?? cur.fileIds).length === 0) throw bad('Для публикации своего товара нужны файлы');
   if (next.price < cur.price && next.status === 'published') {
     patch.discountPending = true;
     patch.discountCursor = 0;
@@ -232,6 +234,7 @@ async function adminPromotion(ctx: Ctx, deps: Deps, b: Record<string, unknown>):
   const days = type === 'mailing' ? 0 : int(b.days, 'days', 1, 365);
   const product = await deps.repo.getProduct(b.productId);
   if (!product) throw notFound();
+  if (product.status !== 'published') throw bad('Продвигать можно только опубликованный товар');
   const tariff = await deps.repo.getTariff(type);
   if (!tariff) throw bad('Тариф не настроен');
   const slots = type === 'mailing' ? null : tariff.slots;
@@ -257,12 +260,13 @@ async function patchOrder(deps: Deps, id: string, b: Record<string, unknown>): P
   const cur = await deps.repo.getOrder(uuid(id));
   if (!cur) throw notFound();
   if (cur.status === 'pending_payment') throw bad('Заказ ещё не оплачен');
+  if (cur.status === 'done') throw bad('Заказ уже выполнен — менять нельзя');
   if (status === 'done' && !(result !== undefined ? result : cur.result)) throw bad('result: для статуса done нужен результат');
   const patch: Partial<Pick<Order, 'status' | 'result'>> = { status };
   if (result !== undefined) patch.result = result === '' ? null : result;
   const order = await deps.repo.updateOrder(id, patch);
   if (!order) throw notFound();
-  if (status === 'done' && (cur.status !== 'done' || cur.result !== order.result)) {
+  if (status === 'done') {
     const service = await deps.repo.getService(order.serviceId);
     try {
       const r = await deps.bot.sendMessage(order.authorId, `Ваш заказ «${service?.title ?? order.serviceId}» готов: ${order.result}`);

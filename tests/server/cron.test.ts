@@ -247,7 +247,45 @@ test('пустой запуск — несколько запросов, без 
   const { deps, count } = counted(s);
   expect(await runCron(deps)).toEqual({ reminded: 0, expired: 0, discounts: 0, broadcast: 0 });
   expect(count.bot).toBe(0);
-  expect(count.repo).toBeLessThanOrEqual(6);
+  expect(count.repo).toBeLessThanOrEqual(6); // аренда + 4 чтения + снятие
+});
+
+test('аренда: параллельный запуск ничего не шлёт и возвращает нули; занятая аренда держит до TTL', async () => {
+  const s = setup();
+  for (let n = 0; n < 3; n++) await s.repo.upsertAuthor(author(10 + n, null, NOW + DAY));
+  const [a, b] = await Promise.all([runCron(s.deps), runCron(s.deps)]);
+  expect([a.reminded, b.reminded].sort()).toEqual([0, 3]);
+  expect(s.bot.calls).toHaveLength(3);
+
+  expect(await s.repo.tryCronLock(clock, 300)).toBe(true); // «чужой» запуск держит аренду
+  await s.repo.upsertAuthor(author(50, null, NOW + DAY));
+  expect(await runCron(s.deps)).toEqual({ reminded: 0, expired: 0, discounts: 0, broadcast: 0 });
+  expect(s.bot.calls).toHaveLength(3);
+  clock = NOW + 301; // аренда истекла сама
+  expect(await runCron(s.deps)).toMatchObject({ reminded: 1 });
+});
+
+test('гонка скидки: автор снизил цену ещё раз посреди запуска — флаг не теряется, новая скидка уходит заново', async () => {
+  const s = setup();
+  s.repo.seed({
+    products: [prod({ id: id(1), title: 'Т', price: 200, oldPrice: 300 })],
+    favorites: [1, 2, 3].map((userId) => ({ userId, productId: id(1) })),
+  });
+  const orig = s.bot.sendMessage.bind(s.bot);
+  let lowered = false;
+  s.bot.sendMessage = async (...a) => {
+    if (!lowered) {
+      lowered = true;
+      await s.repo.adminUpdateProduct(id(1), { price: 150, discountPending: true, discountCursor: 0 });
+    }
+    return orig(...a);
+  };
+  expect(await runCron(s.deps)).toMatchObject({ discounts: 3 });
+  expect(await s.repo.getProduct(id(1))).toMatchObject({ price: 150, discountPending: true, discountCursor: 0 }); // запись пропущена
+
+  expect(await runCron(s.deps)).toMatchObject({ discounts: 3 });
+  expect(texts(s.bot).filter((t) => t.includes('150 ₽'))).toHaveLength(3);
+  expect(await s.repo.getProduct(id(1))).toMatchObject({ discountPending: false, discountCursor: 0 });
 });
 
 describe('POST /api/cron', () => {

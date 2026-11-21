@@ -261,3 +261,49 @@ test('админ — бот не вызывается при обычных оп
   expect(s.bot.calls).toHaveLength(0);
   expect(ADMIN).toBe(99);
 });
+
+describe('публикация своего товара требует файлов', () => {
+  const MSG = 'Для публикации своего товара нужны файлы';
+  const errOf = async (r: Response) => ((await r.json()) as { error: string }).error;
+
+  test('создание published без fileIds или с [] → 400; draft без файлов можно', async () => {
+    const s = marketSetup();
+    const { fileIds: _f, ...noFiles } = validOwn;
+    const r1 = await s.admin('POST', '/admin/products', noFiles);
+    expect([r1.status, await errOf(r1)]).toEqual([400, MSG]);
+    expect((await s.admin('POST', '/admin/products', { ...validOwn, fileIds: [] })).status).toBe(400);
+    expect((await s.admin('POST', '/admin/products', { ...noFiles, status: 'draft' })).status).toBe(200);
+  });
+
+  test('PATCH: fileIds [] у published, публикация черновика без файлов → 400; с файлами → 200', async () => {
+    const s = marketSetup();
+    s.repo.seed({ products: [prod({ id: id(1) }), prod({ id: id(2), status: 'draft', fileIds: [] })] });
+    expect((await s.admin('PATCH', `/admin/products/${id(1)}`, { fileIds: [] })).status).toBe(400);
+    expect((await s.repo.getProduct(id(1)))!.fileIds).toEqual(['f1']);
+    expect((await s.admin('PATCH', `/admin/products/${id(1)}`, { fileIds: [], status: 'draft' })).status).toBe(200);
+    expect((await s.admin('PATCH', `/admin/products/${id(2)}`, { status: 'published' })).status).toBe(400);
+    expect((await s.admin('PATCH', `/admin/products/${id(2)}`, { status: 'published', fileIds: ['x'] })).status).toBe(200);
+  });
+
+  test('buy: свой товар без файлов → 400 (защита, если он уже опубликован)', async () => {
+    const s = marketSetup();
+    s.repo.seed({ products: [prod({ id: id(1), fileIds: [] }), prod({ id: id(2) })] });
+    const r = await s.call('POST', `/products/${id(1)}/buy`, NOT_ADMIN);
+    expect([r.status, await errOf(r)]).toEqual([400, MSG]);
+    expect((await s.call('POST', `/products/${id(2)}/buy`, NOT_ADMIN)).status).toBe(200);
+  });
+});
+
+test('услуга: цена ≥ 1 при создании и правке', async () => {
+  const s = marketSetup();
+  expect((await s.admin('POST', '/admin/services', { title: 'Аудит', description: '', price: 0, active: true })).status).toBe(400);
+  const svc = (await (await s.admin('POST', '/admin/services', { title: 'Аудит', description: '', price: 1, active: true })).json()) as Service;
+  expect((await s.admin('PATCH', `/admin/services/${svc.id}`, { price: 0 })).status).toBe(400);
+});
+
+test('промо админа: товар должен быть опубликован (draft/blocked → 400)', async () => {
+  const s = marketSetup();
+  s.repo.seed({ products: [prod({ id: id(1), status: 'draft' }), prod({ id: id(2), status: 'blocked' }), prod({ id: id(3) })] });
+  for (const n of [1, 2]) expect((await s.admin('POST', '/admin/promotions', { productId: id(n), type: 'top', days: 3 })).status).toBe(400);
+  expect((await s.admin('POST', '/admin/promotions', { productId: id(3), type: 'top', days: 3 })).status).toBe(200);
+});

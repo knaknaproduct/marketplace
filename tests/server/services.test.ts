@@ -130,3 +130,16 @@ test('админ GET /orders возвращает заказы с названи
   expect(list).toHaveLength(1);
   expect(list[0]).toMatchObject({ serviceTitle: 'Аудит продукта', status: 'paid' });
 });
+
+test('админ: из done выхода нет — любое изменение → 400, сообщение автору не повторяется', async () => {
+  const s = await seeded();
+  await paidOrder(s);
+  const [o] = await s.repo.listOrders(AUTHOR);
+  expect((await s.admin('PATCH', `/admin/orders/${o.id}`, { status: 'done', result: 'r1' })).status).toBe(200);
+  s.bot.calls.length = 0;
+  for (const body of [{ status: 'in_work' }, { status: 'paid' }, { status: 'done', result: 'r2' }]) {
+    expect((await s.admin('PATCH', `/admin/orders/${o.id}`, body)).status).toBe(400);
+  }
+  expect(await s.repo.getOrder(o.id)).toMatchObject({ status: 'done', result: 'r1' });
+  expect(s.bot.calls).toHaveLength(0);
+});

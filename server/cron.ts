@@ -19,17 +19,20 @@ const MAX_PRODUCTS = 5;
 const MAX_BROADCASTS = 3;
 /** Подряд столько ошибок отправки — считаем, что Telegram недоступен, и останавливаем запуск. */
 const MAX_CONSECUTIVE_ERRORS = 3;
+/** Аренда от параллельных запусков (scheduled + POST /api/cron); истекает сама, если запуск оборвался. */
+const LOCK_TTL = 300;
 
 type Sent = 'ok' | 'blocked' | 'error' | 'halted';
 
 export async function runCron(deps: Deps): Promise<CronResult> {
   const now = deps.now();
   const result: CronResult = { reminded: 0, expired: 0, discounts: 0, broadcast: 0 };
+  if (!(await deps.repo.tryCronLock(now, LOCK_TTL))) return result; // другой запуск в работе
   let budget = CRON_MESSAGE_BUDGET;
   let errors = 0;
   const blocked = new Set<number>();
   const marks: AuthorNoticeMark[] = [];
-  const discountProgress: { productId: string; cursor: number; done: boolean }[] = [];
+  const discountProgress: { productId: string; cursor: number; done: boolean; expectedCursor: number; expectedPrice: number }[] = [];
   const broadcastProgress: { id: string; cursor: number; done: boolean }[] = [];
   const cabinet: Button = { text: 'Открыть кабинет', url: deps.appLink };
 
@@ -111,7 +114,7 @@ export async function runCron(deps: Deps): Promise<CronResult> {
         const was = p.oldPrice === null ? '' : ` вместо ${p.oldPrice} ₽`;
         const r = await pump(ids, p.discountCursor, cap, `Скидка на «${p.title}» из вашего избранного: ${p.price} ₽${was}`);
         result.discounts += r.sent;
-        discountProgress.push({ productId: p.id, cursor: r.cursor, done: r.done });
+        discountProgress.push({ productId: p.id, cursor: r.cursor, done: r.done, expectedCursor: p.discountCursor, expectedPrice: p.price });
       }
     }
 
@@ -145,6 +148,11 @@ export async function runCron(deps: Deps): Promise<CronResult> {
       console.error('cron: не удалось записать отметки', e);
       failure ??= e;
     }
+  }
+  try {
+    await deps.repo.releaseCronLock();
+  } catch (e) {
+    console.error('cron: аренда не снята, истечёт по TTL', e);
   }
   if (failure) throw failure;
   return result;

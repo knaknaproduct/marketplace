@@ -753,11 +753,23 @@ export class SupabaseRepo implements Repo {
     return rows.map(toProductRow);
   }
 
-  async setDiscountProgress(updates: { productId: string; cursor: number; done: boolean }[]): Promise<void> {
+  async setDiscountProgress(
+    updates: { productId: string; cursor: number; done: boolean; expectedCursor: number; expectedPrice: number }[],
+  ): Promise<void> {
     if (updates.length === 0) return;
     check(await this.db.rpc('set_discount_progress', {
-      p_updates: updates.map((u) => ({ product_id: u.productId, cursor: u.cursor, done: u.done })),
+      p_updates: updates.map((u) => ({
+        product_id: u.productId, cursor: u.cursor, done: u.done, expected_cursor: u.expectedCursor, expected_price: u.expectedPrice,
+      })),
     }));
+  }
+
+  async tryCronLock(now: number, ttl: number): Promise<boolean> {
+    return check(await this.db.rpc('try_cron_lock', { p_now: now, p_ttl: ttl })) === true;
+  }
+
+  async releaseCronLock(): Promise<void> {
+    check(await this.db.from('cron_lock').update({ locked_until: 0 }).eq('id', 1));
   }
 
   async setBotBlockedMany(ids: number[]): Promise<void> {
