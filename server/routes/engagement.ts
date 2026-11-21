@@ -3,7 +3,7 @@ import type { Deps } from '../deps';
 import { bad, HttpError, json, str, UUID } from '../http';
 import type { ProductRow } from '../repo';
 import { isVisible } from '../visibility';
-import { toCard, topIdsOf } from './catalog';
+import { authorNamesOf, toCard, topIdsOf } from './catalog';
 
 const notFound = () => new HttpError(404, 'Товар не найден');
 
@@ -18,7 +18,8 @@ async function visibleProduct(deps: Deps, id: string, now: number): Promise<Prod
 export async function favorites(ctx: Ctx, deps: Deps): Promise<Response> {
   const [list, promos] = await Promise.all([deps.repo.listFavorites(ctx.user.id, ctx.now), deps.repo.activePromotions(ctx.now)]);
   const topIds = topIdsOf(promos);
-  return json(200, list.map((p) => toCard(p, topIds)));
+  const names = await authorNamesOf(deps, list);
+  return json(200, list.map((p) => toCard(p, topIds, names)));
 }
 
 export async function setFavorite(ctx: Ctx, deps: Deps, id: string, on: boolean): Promise<Response> {

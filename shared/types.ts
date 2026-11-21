@@ -107,4 +107,6 @@ export type Me = {
   isAdmin: boolean;
   author: AuthorProfile | null;
   startProduct: string | null;
+  /** Прямая ссылка на мини-приложение (t.me/бот/приложение) — для «Поделиться». */
+  appLink: string;
 };

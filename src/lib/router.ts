@@ -8,7 +8,8 @@ export type Screen =
   | { name: 'section'; id: string }
   | { name: 'author' }
   | { name: 'admin' };
-export type Route = { tab: Tab; screen?: Screen };
+/** q — поисковый запрос, с которым открывается каталог. */
+export type Route = { tab: Tab; screen?: Screen; q?: string };
 
 const HOME: Route = { tab: 'home' };
 let current: Route = HOME;
@@ -55,7 +56,7 @@ export function useRoute(): { route: Route; go(r: Route): void; back(): void } {
         if (me.startProduct) set({ tab: current.tab, screen: { name: 'product', id: me.startProduct } });
       })
       .catch(() => {
-        /* без /api/me приложение откроется на главной */
+        /* сбой /api/me показывает App (useMe); здесь остаёмся на главной */
       });
   }, []);
 

@@ -1,0 +1,52 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Purchases } from '../../src/screens/Purchases';
+import { Profile } from '../../src/screens/Profile';
+import { cleanup, ME, card, mockApi, mockTelegram } from './helpers';
+
+beforeEach(() => void mockTelegram());
+afterEach(cleanup);
+
+const HINT = 'Если файлы не пришли — откройте чат с ботом и нажмите «Запустить»';
+
+test('недоставленная покупка: «Получить файлы» и подсказка; клик вызывает resend', async () => {
+  const { calls } = mockApi({
+    'GET /api/purchases': [
+      { product: card({ id: 'a', title: 'Недоставленный' }), paidAt: 1_700_000_000, delivered: false },
+      { product: card({ id: 'b', title: 'Доставленный' }), paidAt: 1_700_000_100, delivered: true },
+    ],
+    'POST /api/purchases/a/resend': { delivered: true },
+  });
+  render(<Purchases onOpen={() => {}} />);
+  await screen.findByText('Недоставленный');
+  expect(screen.getAllByText(HINT)).toHaveLength(1); // только у недоставленной
+  fireEvent.click(screen.getByRole('button', { name: 'Получить файлы' }));
+  await waitFor(() => expect(calls.some((c) => c.path === '/api/purchases/a/resend')).toBe(true));
+  await screen.findByText('Файлы отправлены в чат с ботом');
+});
+
+test('пустые покупки и ошибка загрузки', async () => {
+  mockApi({ 'GET /api/purchases': [] });
+  const { unmount } = render(<Purchases onOpen={() => {}} />);
+  await screen.findByText(/Пока нет покупок/);
+  unmount();
+  mockApi({ 'GET /api/purchases': { __status: 500, error: 'Сбой' } });
+  render(<Purchases onOpen={() => {}} />);
+  await screen.findByText('Сбой');
+});
+
+test('Профиль: правила с отказом от ответственности, «Стать автором»; «Админка» только админу', async () => {
+  const go = vi.fn();
+  mockApi({ 'GET /api/me': { ...ME, isAdmin: false } });
+  const { unmount } = render(<Profile go={go} />);
+  expect(await screen.findByText(/не несёт ответственности/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Админка/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Стать автором/ }));
+  expect(go).toHaveBeenCalledWith({ tab: 'profile', screen: { name: 'author' } });
+  unmount();
+
+  mockTelegram();
+  mockApi({ 'GET /api/me': { ...ME, isAdmin: true } });
+  render(<Profile go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Админка/ }));
+  expect(go).toHaveBeenLastCalledWith({ tab: 'profile', screen: { name: 'admin' } });
+});

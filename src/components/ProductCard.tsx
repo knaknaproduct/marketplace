@@ -12,41 +12,55 @@ const BADGE = { top: 'Топ', own: 'Полка' } as const;
 
 export const formatPrice = (rub: number) => `${rub.toLocaleString('ru-RU').replace(/ /g, ' ')} ₽`;
 
+export const discountOf = (p: { price: number; oldPrice: number | null }) =>
+  p.oldPrice && p.oldPrice > p.price ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
+
+export const formatLabel = (f: Card['format']) => FORMAT[f];
+
 type Props = { product: Card; layout?: 'card' | 'row'; onOpen(id: string): void };
 
-/** Элемент каталога. card — для сетки/карусели, row — строка списка. Дисклеймер внешнего товара — на экране товара. */
+/**
+ * Элемент каталога. card — для сетки/карусели, row — строка списка.
+ * Внутри button только phrasing-элементы (span), раскладку задаёт CSS. Дисклеймер внешнего товара — на экране товара.
+ */
 export function ProductCard({ product: p, layout = 'card', onOpen }: Props) {
-  const discount = p.oldPrice && p.oldPrice > p.price ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
-  const price = (
-    <>
-      {formatPrice(p.price)}
-      {discount > 0 && <s>{formatPrice(p.oldPrice!)}</s>}
-    </>
-  );
+  const discount = discountOf(p);
+  const meta = `${FORMAT[p.format]} · ${p.author ?? 'Полка'}`;
   const cover = p.coverUrl && <img src={p.coverUrl} alt="" loading="lazy" />;
+  const badge = p.badge && <span className={`badge ${p.badge}`}>{BADGE[p.badge]}</span>;
+  const disc = discount > 0 && <span className="disc">−{discount}%</span>;
 
   if (layout === 'row') {
     return (
       <button className="li" onClick={() => onOpen(p.id)}>
-        <div className="th">{cover}</div>
-        <div className="x">
+        <span className="th">
+          {cover}
+          {badge}
+        </span>
+        <span className="x">
           <b>{p.title}</b>
-          <span>{FORMAT[p.format]}</span>
-        </div>
-        <span className="p">{formatPrice(p.price)}</span>
+          <span className="sub">{meta}</span>
+        </span>
+        <span className="p">
+          {formatPrice(p.price)}
+          {disc}
+        </span>
       </button>
     );
   }
   return (
     <button className="card" onClick={() => onOpen(p.id)}>
-      <div className="cv">
+      <span className="cv">
         {cover}
-        {p.badge && <span className={`badge ${p.badge}`}>{BADGE[p.badge]}</span>}
-        {discount > 0 && <span className="disc">−{discount}%</span>}
-      </div>
-      <div className="n">{p.title}</div>
-      <div className="m">{FORMAT[p.format]}</div>
-      <div className="pr">{price}</div>
+        {badge}
+        {disc}
+      </span>
+      <span className="n">{p.title}</span>
+      <span className="m">{meta}</span>
+      <span className="pr">
+        {formatPrice(p.price)}
+        {discount > 0 && <s>{formatPrice(p.oldPrice!)}</s>}
+      </span>
     </button>
   );
 }

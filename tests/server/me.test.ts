@@ -31,7 +31,7 @@ test('первый вход с r_reels1 → source=reels1; второй с r_oth
   const { repo, me } = setup();
   const r = await me(1, { start_param: 'r_reels1' });
   expect(r.status).toBe(200);
-  expect(await r.json()).toEqual({ id: 1, name: 'U1', isAdmin: false, author: null, startProduct: null });
+  expect(await r.json()).toEqual({ id: 1, name: 'U1', isAdmin: false, author: null, startProduct: null, appLink: 'https://t.me/b/a' });
   expect((await repo.getUser(1))?.source).toBe('reels1');
   await me(1, { start_param: 'r_other' });
   expect((await repo.getUser(1))?.source).toBe('reels1');

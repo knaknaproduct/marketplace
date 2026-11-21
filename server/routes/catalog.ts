@@ -16,6 +16,15 @@ type Sort = (typeof SORTS)[number];
 
 export type ProductCard = Pick<Product, 'id' | 'title' | 'coverUrl' | 'price' | 'oldPrice' | 'format' | 'kind'> & {
   badge: 'own' | 'top' | null;
+  /** Отображаемое имя автора; null у товаров владельца площадки. */
+  author: string | null;
+};
+
+export type HomePage = {
+  banners: ProductCard[];
+  sections: Section[];
+  collections: (Collection & { products: ProductCard[] })[];
+  fresh: ProductCard[];
 };
 
 export type ProductPage = Product & {
@@ -32,7 +41,13 @@ export function toPublicProduct(row: ProductRow): Product {
   return p;
 }
 
-export const toCard = (p: ProductRow, topIds: Set<string>): ProductCard => ({
+/** user_id → имя автора для карточек: один запрос на всю выдачу. */
+export async function authorNamesOf(deps: Deps, rows: ProductRow[]): Promise<Map<number, string>> {
+  const ids = [...new Set(rows.flatMap((p) => (p.authorId === null ? [] : [p.authorId])))];
+  return new Map((await deps.repo.getAuthors(ids)).map((a) => [a.userId, a.displayName]));
+}
+
+export const toCard = (p: ProductRow, topIds: Set<string>, names: Map<number, string>): ProductCard => ({
   id: p.id,
   title: p.title,
   coverUrl: p.coverUrl,
@@ -41,6 +56,7 @@ export const toCard = (p: ProductRow, topIds: Set<string>): ProductCard => ({
   format: p.format,
   kind: p.kind,
   badge: topIds.has(p.id) ? 'top' : p.authorId === null ? 'own' : null,
+  author: p.authorId === null ? null : (names.get(p.authorId) ?? null),
 });
 
 export const topIdsOf = (promos: Promotion[]) => new Set(promos.filter((x) => x.type === 'top').map((x) => x.productId));
@@ -74,8 +90,9 @@ export async function home(ctx: Ctx, deps: Deps): Promise<Response> {
     deps.repo.listCollections(),
   ]);
   const topIds = topIdsOf(promos);
+  const names = await authorNamesOf(deps, all);
   const byId = new Map(all.map((p) => [p.id, p]));
-  const card = (p: ProductRow) => toCard(p, topIds);
+  const card = (p: ProductRow) => toCard(p, topIds, names);
 
   const banners = promos
     .filter((x) => x.type === 'banner')
@@ -84,12 +101,7 @@ export async function home(ctx: Ctx, deps: Deps): Promise<Response> {
     .filter((p): p is ProductRow => !!p)
     .map(card);
 
-  const body: {
-    banners: ProductCard[];
-    sections: Section[];
-    collections: (Collection & { products: ProductCard[] })[];
-    fresh: ProductCard[];
-  } = {
+  const body: HomePage = {
     banners,
     sections,
     // productIds тоже чистим: скрытые товары не должны попадать в ответ даже id-шниками.
@@ -131,7 +143,9 @@ export async function products(ctx: Ctx, deps: Deps, sp: URLSearchParams): Promi
   ]);
   const topIds = topIdsOf(promos);
   const sorted = sortBy(list, sort, topIds);
-  const items = sorted.slice(offset, offset + PAGE).map((p) => toCard(p, topIds));
+  const page = sorted.slice(offset, offset + PAGE);
+  const names = await authorNamesOf(deps, page);
+  const items = page.map((p) => toCard(p, topIds, names));
   return json(200, { items, next: offset + PAGE < sorted.length ? offset + PAGE : null });
 }
 
@@ -158,10 +172,11 @@ export async function productPage(ctx: Ctx, deps: Deps, id: string): Promise<Res
   }
 
   const topIds = topIdsOf(promos);
-  const similar = [...sameSection.filter((p) => p.id !== id)]
+  const similarRows = [...sameSection.filter((p) => p.id !== id)]
     .sort((a, b) => Number(b.authorId === null) - Number(a.authorId === null) || byNewest(a, b))
-    .slice(0, SIMILAR)
-    .map((p) => toCard(p, topIds));
+    .slice(0, SIMILAR);
+  const names = await authorNamesOf(deps, similarRows);
+  const similar = similarRows.map((p) => toCard(p, topIds, names));
 
   const body: ProductPage = {
     ...toPublicProduct(row),

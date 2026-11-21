@@ -247,6 +247,12 @@ export class SupabaseRepo implements Repo {
     return r ? toAuthor(r) : null;
   }
 
+  async getAuthors(userIds: number[]): Promise<AuthorRow[]> {
+    if (userIds.length === 0) return [];
+    const rows = check(await this.db.from('authors').select(AUTHOR_COLS).in('user_id', userIds)) as AuthorDbRow[];
+    return rows.map(toAuthor);
+  }
+
   async upsertAuthor(a: AuthorRow): Promise<void> {
     check(await this.db.from('authors').upsert(fromAuthor(a), { onConflict: 'user_id' }));
   }

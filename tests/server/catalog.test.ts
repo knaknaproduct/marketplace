@@ -228,3 +228,15 @@ test('потолок выборки: при превышении отбрасы�
   const rows = await repo.listVisibleProducts({}, NOW);
   expect(rows.map((r) => r.id)).toEqual([id(504), id(503), id(502)]);
 });
+
+test('карточки несут имя автора: товар автора — имя, товар владельца — null (список, главная, похожие)', async () => {
+  const { get } = await seeded();
+  const byTitle = (items: { title: string; author: string | null }[]) => Object.fromEntries(items.map((c) => [c.title, c.author]));
+  const list = await (await get(`/products?section=${SEC}`)).json();
+  expect(byTitle(list.items)).toEqual({ 'Автор топ': 'Автор11', 'Автор свежий': 'Автор11', 'Владелец новый': null, 'Владелец старый': null });
+  const home = await (await get('/home')).json();
+  expect(home.fresh.find((c: { id: string }) => c.id === id(3)).author).toBe('Автор11');
+  expect(home.fresh.find((c: { id: string }) => c.id === id(1)).author).toBeNull();
+  const page = await (await get(`/products/${id(1)}`)).json();
+  expect(byTitle(page.similar)['Автор свежий']).toBe('Автор11');
+});

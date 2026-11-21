@@ -226,6 +226,9 @@ export async function runRepoContract(makeRepo: () => Promise<Repo>, opts: Contr
     assert.equal(await repo.getProduct(uid()), null);
     assert.deepEqual(sorted(ids(await repo.getProducts([...all.map((p) => p.id), uid()]))), sorted(ids(all)));
     assert.deepEqual(await repo.getProducts([]), []);
+    // getAuthors — пачкой, пропуская отсутствующих
+    assert.deepEqual(sorted((await repo.getAuthors([aTrial, aPaid, 999_999_999])).map((a) => String(a.userId))), sorted([String(aTrial), String(aPaid)]));
+    assert.deepEqual(await repo.getAuthors([]), []);
   });
 
   // ---------------------------------------------------------------- избранное

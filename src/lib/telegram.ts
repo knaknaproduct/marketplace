@@ -12,6 +12,7 @@ interface WebApp {
   setHeaderColor?(color: string): void;
   setBackgroundColor?(color: string): void;
   openTelegramLink?(url: string): void;
+  openLink?(url: string): void;
 }
 
 declare global {
@@ -48,6 +49,18 @@ export const tg = {
     const w = webApp();
     if (w?.openTelegramLink) w.openTelegramLink(url);
     else window.open(url, '_blank', 'noopener');
+  },
+  /** Внешняя ссылка: во встроенном браузере Telegram; вне Telegram — в новой вкладке. */
+  openLink(url: string) {
+    const w = webApp();
+    if (w?.openLink) w.openLink(url);
+    else window.open(url, '_blank', 'noopener');
+  },
+  /** Ссылка из данных автора: только http(s); t.me открывается средствами Telegram. */
+  openUrl(url: string) {
+    if (!/^https?:\/\//i.test(url)) return;
+    if (/^https:\/\/t\.me\//i.test(url)) tg.openTelegramLink(url);
+    else tg.openLink(url);
   },
   haptic() {
     webApp()?.HapticFeedback?.impactOccurred('light');

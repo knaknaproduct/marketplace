@@ -2,7 +2,7 @@ import type { Ctx } from '../auth';
 import type { Deps } from '../deps';
 import { deliverAndAlert } from '../delivery';
 import { HttpError, json, UUID } from '../http';
-import { toCard } from './catalog';
+import { authorNamesOf, toCard } from './catalog';
 import type { AuthorProfile, Me } from '../../shared/types';
 import type { AuthorRow } from '../repo';
 
@@ -39,6 +39,7 @@ export async function me(ctx: Ctx, deps: Deps): Promise<Response> {
     isAdmin: ctx.isAdmin,
     author,
     startProduct: startProductOf(ctx.startParam),
+    appLink: deps.appLink,
   };
   return json(200, body);
 }
@@ -47,11 +48,12 @@ export async function me(ctx: Ctx, deps: Deps): Promise<Response> {
 export async function purchases(ctx: Ctx, deps: Deps): Promise<Response> {
   const list = await deps.repo.listPurchases(ctx.user.id);
   const rows = new Map((await deps.repo.getProducts(list.map((p) => p.refId))).map((r) => [r.id, r]));
+  const names = await authorNamesOf(deps, [...rows.values()]);
   const items = [];
   for (const p of list) {
     const row = rows.get(p.refId);
     if (!row) continue;
-    items.push({ product: toCard(row, new Set()), paidAt: p.paidAt as number, delivered: p.deliveredAt !== null });
+    items.push({ product: toCard(row, new Set(), names), paidAt: p.paidAt as number, delivered: p.deliveredAt !== null });
   }
   return json(200, items);
 }

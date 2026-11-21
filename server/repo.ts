@@ -48,6 +48,8 @@ export interface Repo {
   getUser(id: number): Promise<User | null>;
   setBotBlocked(id: number, blocked: boolean): Promise<void>;
   getAuthor(userId: number): Promise<AuthorRow | null>;
+  /** Авторы по id одним запросом; отсутствующих пропускает. */
+  getAuthors(userIds: number[]): Promise<AuthorRow[]>;
   upsertAuthor(a: AuthorRow): Promise<void>;
   /** Тариф по коду; null, если строки нет. */
   getTariff(code: Tariff['code']): Promise<Tariff | null>;

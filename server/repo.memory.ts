@@ -53,6 +53,10 @@ export class MemoryRepo implements Repo {
     return a ? { ...a } : null;
   }
 
+  async getAuthors(userIds: number[]): Promise<AuthorRow[]> {
+    return userIds.flatMap((id) => (this.authors.has(id) ? [{ ...this.authors.get(id)! }] : []));
+  }
+
   async upsertAuthor(a: AuthorRow): Promise<void> {
     if (!this.authorCreatedAt.has(a.userId)) this.authorCreatedAt.set(a.userId, this.now());
     this.authors.set(a.userId, { ...a });
