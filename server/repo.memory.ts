@@ -561,14 +561,14 @@ export class MemoryRepo implements Repo {
 
   private cronLockedUntil = 0;
 
-  async tryCronLock(now: number, ttl: number): Promise<boolean> {
-    if (this.cronLockedUntil >= now) return false;
+  async tryCronLock(now: number, ttl: number): Promise<number | null> {
+    if (this.cronLockedUntil >= now) return null;
     this.cronLockedUntil = now + ttl;
-    return true;
+    return this.cronLockedUntil;
   }
 
-  async releaseCronLock(): Promise<void> {
-    this.cronLockedUntil = 0;
+  async releaseCronLock(token: number): Promise<void> {
+    if (this.cronLockedUntil === token) this.cronLockedUntil = 0;
   }
 
   async setBotBlockedMany(ids: number[]): Promise<void> {

@@ -27,7 +27,8 @@ type Sent = 'ok' | 'blocked' | 'error' | 'halted';
 export async function runCron(deps: Deps): Promise<CronResult> {
   const now = deps.now();
   const result: CronResult = { reminded: 0, expired: 0, discounts: 0, broadcast: 0 };
-  if (!(await deps.repo.tryCronLock(now, LOCK_TTL))) return result; // другой запуск в работе
+  const lock = await deps.repo.tryCronLock(now, LOCK_TTL);
+  if (lock === null) return result; // другой запуск в работе
   let budget = CRON_MESSAGE_BUDGET;
   let errors = 0;
   const blocked = new Set<number>();
@@ -150,7 +151,7 @@ export async function runCron(deps: Deps): Promise<CronResult> {
     }
   }
   try {
-    await deps.repo.releaseCronLock();
+    await deps.repo.releaseCronLock(lock);
   } catch (e) {
     console.error('cron: аренда не снята, истечёт по TTL', e);
   }

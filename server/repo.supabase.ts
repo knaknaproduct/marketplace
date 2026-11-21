@@ -764,12 +764,13 @@ export class SupabaseRepo implements Repo {
     }));
   }
 
-  async tryCronLock(now: number, ttl: number): Promise<boolean> {
-    return check(await this.db.rpc('try_cron_lock', { p_now: now, p_ttl: ttl })) === true;
+  async tryCronLock(now: number, ttl: number): Promise<number | null> {
+    const v = check(await this.db.rpc('try_cron_lock', { p_now: now, p_ttl: ttl })) as number | string | null;
+    return v === null ? null : Number(v);
   }
 
-  async releaseCronLock(): Promise<void> {
-    check(await this.db.from('cron_lock').update({ locked_until: 0 }).eq('id', 1));
+  async releaseCronLock(token: number): Promise<void> {
+    check(await this.db.from('cron_lock').update({ locked_until: 0 }).eq('id', 1).eq('locked_until', token));
   }
 
   async setBotBlockedMany(ids: number[]): Promise<void> {

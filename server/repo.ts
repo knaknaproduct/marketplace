@@ -193,9 +193,9 @@ export interface Repo {
    * посреди запуска меняет цену/сбрасывает курсор — тогда устаревшая запись пропускается и новая скидка уйдёт со следующего запуска.
    */
   setDiscountProgress(updates: { productId: string; cursor: number; done: boolean; expectedCursor: number; expectedPrice: number }[]): Promise<void>;
-  /** Аренда крона на ttl секунд: true — взяли (никто другой не держит), false — занято. */
-  tryCronLock(now: number, ttl: number): Promise<boolean>;
-  /** Снять аренду досрочно (иначе истечёт по ttl). */
-  releaseCronLock(): Promise<void>;
+  /** Аренда крона на ttl секунд: возвращает токен (выданный locked_until) или null, если занято. */
+  tryCronLock(now: number, ttl: number): Promise<number | null>;
+  /** Снять аренду досрочно, только если она ещё наша (locked_until === token); чужую не трогает. */
+  releaseCronLock(token: number): Promise<void>;
   setBotBlockedMany(ids: number[]): Promise<void>;
 }

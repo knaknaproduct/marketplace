@@ -9,20 +9,19 @@ insert into cron_lock (id, locked_until) values (1, 0) on conflict do nothing;
 alter table cron_lock enable row level security;
 grant select, insert, update, delete on table cron_lock to service_role;
 
--- true — аренда взята на p_ttl секунд; false — другой запуск ещё держит.
+-- Аренда на p_ttl секунд: возвращает выданный locked_until (токен владельца) или null, если другой запуск ещё держит.
+-- Data-modifying CTE — на верхнем уровне запроса (внутри подзапроса Postgres её не принимает).
 create or replace function try_cron_lock(p_now bigint, p_ttl integer)
-returns boolean
+returns bigint
 language sql
 volatile
 as $$
-  select coalesce((
-    with u as (
-      update cron_lock set locked_until = p_now + p_ttl
-      where id = 1 and locked_until < p_now
-      returning true
-    )
-    select true from u
-  ), false);
+  with u as (
+    update cron_lock set locked_until = p_now + p_ttl
+    where id = 1 and locked_until < p_now
+    returning locked_until
+  )
+  select locked_until from u;
 $$;
 
 -- CAS: запись применяется, только если курсор и цена такие же, как запуск прочитал

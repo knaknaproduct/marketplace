@@ -257,12 +257,24 @@ test('аренда: параллельный запуск ничего не шл
   expect([a.reminded, b.reminded].sort()).toEqual([0, 3]);
   expect(s.bot.calls).toHaveLength(3);
 
-  expect(await s.repo.tryCronLock(clock, 300)).toBe(true); // «чужой» запуск держит аренду
+  expect(await s.repo.tryCronLock(clock, 300)).not.toBeNull(); // «чужой» запуск держит аренду
   await s.repo.upsertAuthor(author(50, null, NOW + DAY));
   expect(await runCron(s.deps)).toEqual({ reminded: 0, expired: 0, discounts: 0, broadcast: 0 });
   expect(s.bot.calls).toHaveLength(3);
   clock = NOW + 301; // аренда истекла сама
   expect(await runCron(s.deps)).toMatchObject({ reminded: 1 });
+});
+
+test('аренда: просроченный запуск A не снимает аренду, взятую B', async () => {
+  const s = setup();
+  const a = (await s.repo.tryCronLock(NOW, 300))!;
+  expect(await s.repo.tryCronLock(NOW + 100, 300)).toBeNull(); // A ещё держит
+  const b = (await s.repo.tryCronLock(NOW + 301, 300))!; // TTL A прошёл, взял B
+  expect(b).not.toBe(a);
+  await s.repo.releaseCronLock(a); // поздний release A
+  expect(await s.repo.tryCronLock(NOW + 302, 300)).toBeNull(); // аренда B жива
+  await s.repo.releaseCronLock(b);
+  expect(await s.repo.tryCronLock(NOW + 302, 300)).not.toBeNull();
 });
 
 test('гонка скидки: автор снизил цену ещё раз посреди запуска — флаг не теряется, новая скидка уходит заново', async () => {
