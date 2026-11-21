@@ -81,9 +81,10 @@ test('товар скрыт после покупки: файлы выдаютс
 
 test('товар без файлов: не выдан, админам уведомление', async () => {
   const s = setup();
-  s.repo.seed({ products: [prod({ id: id(1), title: 'Пустой', price: 500, fileIds: [] })] });
+  s.repo.seed({ products: [prod({ id: id(1), title: 'Пустой', price: 500 })] });
   const err = vi.spyOn(console, 'error').mockImplementation(() => {});
   const { body } = await buy(s, id(1));
+  await s.repo.adminUpdateProduct(id(1), { fileIds: [] }); // файлы убрали после создания ссылки
   await s.pay(orderOf(body.url!));
   err.mockRestore();
   expect(s.bot.calls).toEqual([
@@ -185,10 +186,12 @@ test('sendFiles бросает при оплате: оплата остаётс�
 
 test('resend: sendFiles бросает → 200 {delivered:false} и алерт; no_files → алерт', async () => {
   const s = setup();
-  s.repo.seed({ products: [prod({ id: id(1), price: 500 }), prod({ id: id(2), title: 'Пусто', price: 500, fileIds: [] })] });
+  s.repo.seed({ products: [prod({ id: id(1), price: 500 }), prod({ id: id(2), title: 'Пусто', price: 500 })] });
   const err = silent();
   await s.pay(orderOf((await buy(s, id(1))).body.url!), 'a');
-  await s.pay(orderOf((await buy(s, id(2))).body.url!), 'b');
+  const url2 = (await buy(s, id(2))).body.url!;
+  await s.repo.adminUpdateProduct(id(2), { fileIds: [] });
+  await s.pay(orderOf(url2), 'b');
   s.bot.calls.length = 0;
   s.bot.sendFiles = async () => { throw new Error('429'); };
   const r = await s.call('POST', `/purchases/${id(1)}/resend`);
