@@ -48,7 +48,7 @@ export function App() {
   let content;
   if (screen?.name === 'product') content = <Product key={screen.id} id={screen.id} onOpen={open} />;
   else if (screen?.name === 'section') content = <Catalog key={screen.id} sectionId={screen.id} onOpen={open} />;
-  else if (screen?.name === 'author') content = <AuthorHome />;
+  else if (screen?.name === 'author') content = <AuthorHome view={screen.view} onView={(view) => go({ tab, screen: { name: 'author', view } })} />;
   else if (screen?.name === 'admin') content = <Placeholder title="Админка" />;
   else if (tab === 'home')
     content = <Home onOpen={open} onSection={(id) => go({ tab, screen: { name: 'section', id } })} onSearch={(q) => go({ tab: 'catalog', q })} />;

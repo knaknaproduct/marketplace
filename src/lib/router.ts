@@ -3,10 +3,12 @@ import { loadMe } from './me';
 import { tg } from './telegram';
 
 export type Tab = 'home' | 'catalog' | 'favorites' | 'purchases' | 'profile';
+/** Подэкран кабинета автора; edit — id товара. */
+export type AuthorView = 'new' | 'stats' | 'promo' | 'services' | { edit: string };
 export type Screen =
   | { name: 'product'; id: string }
   | { name: 'section'; id: string }
-  | { name: 'author' }
+  | { name: 'author'; view?: AuthorView }
   | { name: 'admin' };
 /** q — поисковый запрос, с которым открывается каталог. */
 export type Route = { tab: Tab; screen?: Screen; q?: string };
@@ -23,7 +25,10 @@ function set(next: Route) {
 }
 
 function back() {
-  if (current.screen) set({ tab: current.tab });
+  const s = current.screen;
+  // Из подэкрана кабинета — в сам кабинет, оттуда — на вкладку.
+  if (s?.name === 'author' && s.view) set({ tab: current.tab, screen: { name: 'author' } });
+  else if (s) set({ tab: current.tab });
 }
 
 function go(r: Route) {

@@ -95,6 +95,7 @@ export function ProductForm({
   }
 
   async function save() {
+    if (busy) return;
     const e = validate();
     setErrors(e);
     if (Object.keys(e).length) return;

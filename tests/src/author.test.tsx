@@ -38,7 +38,7 @@ test('форма: валидные данные уходят без kind/authorI
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   const body = calls.find((c) => c.method === 'POST')!.body as Record<string, unknown>;
   expect(body).toMatchObject({ title: 'Сон за 14 вечеров', price: 500, buyUrl: 'https://t.me/shop', status: 'draft' });
-  expect(Object.keys(body)).not.toEqual(expect.arrayContaining(['kind']));
+  expect(body).not.toHaveProperty('kind');
   expect(body).not.toHaveProperty('authorId');
   expect(body).not.toHaveProperty('fileIds');
 });
@@ -111,4 +111,39 @@ test('кабинет: не автор — форма «Стать автором
   render(<AuthorHome />);
   expect(await screen.findByText('Мой товар')).toBeInTheDocument();
   expect(screen.getByText(/Активна до/)).toBeInTheDocument();
+});
+
+test('двойная отправка формы во время сохранения — один POST', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_u: unknown, init: RequestInit = {}) => {
+    calls.push(init.method ?? 'GET');
+    await gate;
+    return new Response(JSON.stringify(page()));
+  }));
+  const onSaved = vi.fn();
+  render(<ProductForm sections={sections} onSaved={onSaved} onCancel={() => {}} />);
+  fill('Название', 'Сон за 14 вечеров');
+  fill('Краткое описание', 'Короткое описание товара');
+  fill('Цена, ₽', '500');
+  const form = screen.getByRole('button', { name: 'Сохранить' }).closest('form')!;
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  release();
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(calls.filter((m) => m === 'POST')).toHaveLength(1);
+});
+
+test('«Назад»: из подэкрана кабинета — в кабинет, из кабинета — на вкладку Профиль', async () => {
+  const { act, renderHook } = await import('@testing-library/react');
+  const { useRoute } = await import('../../src/lib/router');
+  mockApi({});
+  const { result } = renderHook(() => useRoute());
+  await act(async () => {});
+  act(() => result.current.go({ tab: 'profile', screen: { name: 'author', view: 'stats' } }));
+  act(() => result.current.back());
+  expect(result.current.route).toEqual({ tab: 'profile', screen: { name: 'author' } });
+  act(() => result.current.back());
+  expect(result.current.route).toEqual({ tab: 'profile' });
 });

@@ -3,6 +3,7 @@ import type { AuthorProfile, Product } from '../../../shared/types';
 import type { HomePage } from '../../../server/routes/catalog';
 import { Empty, ErrorBox, Loading } from '../../components/Status';
 import { api } from '../../lib/api';
+import type { AuthorView } from '../../lib/router';
 import { meErrorText, resetMe, useMe } from '../../lib/me';
 import { errorText, useLoad } from '../../lib/useLoad';
 import { linkError, ProductForm } from './ProductForm';
@@ -11,7 +12,6 @@ import { Services } from './Services';
 import { Stats } from './Stats';
 import { Subscription } from './Subscription';
 
-type View = 'main' | 'new' | 'stats' | 'promo' | 'services' | { edit: Product };
 const STATUS: Record<Product['status'], string> = { draft: 'Черновик', published: 'Опубликован', blocked: 'Заблокирован' };
 const money = (n: number) => `${n.toLocaleString('ru-RU')} ₽`;
 
@@ -23,6 +23,7 @@ function BecomeAuthor({ onDone }: { onDone(): void }) {
   const [busy, setBusy] = useState(false);
 
   async function submit() {
+    if (busy) return;
     const e = {
       name: name.trim().length < 2 ? 'Имя — от 2 символов' : undefined,
       link: link.trim() ? linkError(link) ?? undefined : 'Укажите ссылку для связи (https://t.me/…)',
@@ -59,23 +60,26 @@ function BecomeAuthor({ onDone }: { onDone(): void }) {
   );
 }
 
-function Cabinet({ author }: { author: AuthorProfile }) {
-  const [view, setView] = useState<View>('main');
+function Cabinet({ author, view, setView }: { author: AuthorProfile; view?: AuthorView; setView(v?: AuthorView): void }) {
   const products = useLoad(() => api<Product[]>('/api/author/products'));
   const home = useLoad(() => api<HomePage>('/api/home'));
   const sections = home.data?.sections ?? [];
   const list = products.data ?? [];
-  const toMain = () => { setView('main'); products.reload(); };
+  const toMain = () => { setView(); products.reload(); };
   const sub = (title: string, body: React.ReactNode) => (
     <>
-      <button className="back-link" onClick={() => setView('main')}>‹ Кабинет</button>
+      <button className="back-link" onClick={() => setView()}>‹ Кабинет</button>
       <h1 className="page-title">{title}</h1>
       {body}
     </>
   );
 
-  if (typeof view === 'object') return <ProductForm product={view.edit} sections={sections} onSaved={toMain} onCancel={() => setView('main')} onDeleted={toMain} />;
-  if (view === 'new') return <ProductForm sections={sections} onSaved={toMain} onCancel={() => setView('main')} />;
+  if (typeof view === 'object') {
+    const product = list.find((p) => p.id === view.edit);
+    if (!product) return products.error ? <ErrorBox text={products.error} onRetry={products.reload} /> : <Loading />;
+    return <ProductForm product={product} sections={sections} onSaved={toMain} onCancel={() => setView()} onDeleted={toMain} />;
+  }
+  if (view === 'new') return <ProductForm sections={sections} onSaved={toMain} onCancel={() => setView()} />;
   if (view === 'stats') return sub('Статистика', <Stats products={list} />);
   if (view === 'promo') return sub('Продвижение', <Promotions products={list} />);
   if (view === 'services') return sub('Услуги площадки', <Services />);
@@ -99,7 +103,7 @@ function Cabinet({ author }: { author: AuthorProfile }) {
       {list.length > 0 && (
         <div className="list">
           {list.map((p) => (
-            <button key={p.id} className="li" onClick={() => setView({ edit: p })}>
+            <button key={p.id} className="li" onClick={() => setView({ edit: p.id })}>
               <span className="x"><b>{p.title}</b><span className="sub">{STATUS[p.status]} · {money(p.price)}</span></span>
               <span className="chev" aria-hidden="true">›</span>
             </button>
@@ -110,10 +114,14 @@ function Cabinet({ author }: { author: AuthorProfile }) {
   );
 }
 
-export function AuthorHome() {
+export function AuthorHome({ view: routed, onView }: { view?: AuthorView; onView?(v?: AuthorView): void } = {}) {
+  // Без роутера (тесты) подэкран живёт локально.
+  const [local, setLocal] = useState<AuthorView | undefined>();
+  const view = onView ? routed : local;
+  const setView = onView ?? setLocal;
   const { me, error, retry } = useMe();
   if (error) return <ErrorBox text={meErrorText(error)} onRetry={retry} />;
   if (!me) return <Loading />;
   if (!me.author) return <BecomeAuthor onDone={retry} />;
-  return <Cabinet author={me.author} />;
+  return <Cabinet author={me.author} view={view} setView={setView} />;
 }
