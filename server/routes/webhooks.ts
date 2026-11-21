@@ -73,7 +73,7 @@ export async function payWebhook(req: Request, deps: Deps): Promise<Response> {
 }
 
 /** Сравнение секретов за постоянное время (по SHA-256, чтобы длина не утекала). */
-async function secretMatches(given: string | null, expected: string): Promise<boolean> {
+export async function secretMatches(given: string | null, expected: string): Promise<boolean> {
   if (!expected || given === null) return false;
   const enc = new TextEncoder();
   const [a, b] = await Promise.all([given, expected].map(async (x) => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(x)))));

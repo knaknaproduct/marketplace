@@ -240,7 +240,7 @@ describe('товары автора', () => {
   test('снижение цены у published ставит discountPending, повышение и draft — нет', async () => {
     const { call, makeAuthor, repo } = setup();
     await makeAuthor(7);
-    const base = { authorId: 7, kind: 'external' as const, buyUrl: 'https://t.me/x', discountPending: false, price: 500 };
+    const base = { authorId: 7, kind: 'external' as const, buyUrl: 'https://t.me/x', discountPending: false, discountCursor: 0, price: 500 };
     repo.seed({ products: [
       prod({ ...base, id: id(1) }), prod({ ...base, id: id(2) }), prod({ ...base, id: id(3), status: 'draft' }),
     ] });

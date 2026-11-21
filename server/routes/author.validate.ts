@@ -3,7 +3,12 @@ import type { Format, Product } from '../../shared/types';
 
 const FORMATS: Format[] = ['pdf', 'table', 'course', 'audio', 'bundle'];
 const MAX_PREVIEWS = 3;
-const IMG_URL = /^\/api\/img\/\d+\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
+const IMG_URL = /^\/api\/img\/(admin|\d+)\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
+
+/** Ключи ProductInput (для выборки присланных полей). */
+export const PRODUCT_INPUT_KEYS: (keyof ProductInput)[] = [
+  'sectionId', 'title', 'summary', 'description', 'coverUrl', 'previewUrls', 'price', 'oldPrice', 'format', 'buyUrl', 'status',
+];
 
 /** Поля, которые автор вправе задавать; всё остальное в теле игнорируется. */
 export type ProductInput = Pick<
@@ -27,21 +32,28 @@ export function httpsUrl(v: unknown, field: string): string {
   return u.href;
 }
 
-function imageUrl(v: unknown, field: string, userId: number): string {
-  if (typeof v !== 'string' || !IMG_URL.test(v) || !v.startsWith(`/api/img/${userId}/`)) throw bad(`${field}: нужна своя загруженная картинка`);
+function imageUrl(v: unknown, field: string, owner: number | 'admin'): string {
+  if (typeof v !== 'string' || !IMG_URL.test(v) || !v.startsWith(`/api/img/${owner}/`)) throw bad(`${field}: нужна своя загруженная картинка`);
   return v;
 }
 
-const int = (v: unknown, field: string, min: number, max: number): number => {
+export const int = (v: unknown, field: string, min: number, max: number): number => {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw bad(`${field}: целое от ${min} до ${max}`);
   return v;
 };
 
 /**
+ * owner — id автора или 'admin' (картинки лежат в своей папке). requireBuyUrl=false — для своих товаров админа.
  * Разбирает тело создания (base=null: title, summary, price, format обязательны) или правки (base — текущие значения).
  * Возвращает итоговые значения всех полей; межполевые проверки идут по итогу.
  */
-export function parseProductInput(raw: Record<string, unknown>, base: ProductInput | null, sectionIds: Set<string>, userId: number): ProductInput {
+export function parseProductInput(
+  raw: Record<string, unknown>,
+  base: ProductInput | null,
+  sectionIds: Set<string>,
+  owner: number | 'admin',
+  opts: { requireBuyUrl?: boolean } = {},
+): ProductInput {
   const out: ProductInput = base
     ? { ...base }
     : { sectionId: null, title: '', summary: '', description: '', coverUrl: null, previewUrls: [], price: 0, oldPrice: null, format: 'pdf', buyUrl: null, status: 'draft' };
@@ -63,11 +75,11 @@ export function parseProductInput(raw: Record<string, unknown>, base: ProductInp
     out.format = raw.format as Format;
   }
   if (given('buyUrl')) out.buyUrl = raw.buyUrl === null || raw.buyUrl === '' ? null : httpsUrl(raw.buyUrl, 'buyUrl');
-  if (given('coverUrl')) out.coverUrl = raw.coverUrl === null ? null : imageUrl(raw.coverUrl, 'coverUrl', userId);
+  if (given('coverUrl')) out.coverUrl = raw.coverUrl === null ? null : imageUrl(raw.coverUrl, 'coverUrl', owner);
   if (given('previewUrls')) {
     const p = raw.previewUrls;
     if (!Array.isArray(p) || p.length > MAX_PREVIEWS) throw bad(`previewUrls: не больше ${MAX_PREVIEWS} картинок`);
-    out.previewUrls = p.map((u) => imageUrl(u, 'previewUrls', userId));
+    out.previewUrls = p.map((u) => imageUrl(u, 'previewUrls', owner));
   }
   if (given('status')) {
     if (raw.status !== 'draft' && raw.status !== 'published') throw bad('status: draft или published');
@@ -75,6 +87,6 @@ export function parseProductInput(raw: Record<string, unknown>, base: ProductInp
   }
 
   if (out.oldPrice !== null && out.oldPrice <= out.price) throw bad('oldPrice: должна быть больше price');
-  if (out.status === 'published' && !out.buyUrl) throw bad('buyUrl: для публикации укажите, где купить');
+  if ((opts.requireBuyUrl ?? true) && out.status === 'published' && !out.buyUrl) throw bad('buyUrl: для публикации укажите, где купить');
   return out;
 }

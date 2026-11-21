@@ -156,9 +156,9 @@ test('обработчик упал после markPaid → всё равно 20
   expect(console.error).toHaveBeenCalled();
 });
 
-test('все четыре вида имеют обработчик; service — no-op (promotion/purchase/subscription проверяются своими тестами)', async () => {
+test('все четыре вида имеют обработчик; service без заказа бросает (promotion/purchase/subscription/service проверяются своими тестами)', async () => {
   expect(Object.keys(orig).sort()).toEqual(['promotion', 'purchase', 'service', 'subscription']);
-  await orig.service(setup().deps, pending({ kind: 'service' }));
+  await expect(orig.service(setup().deps, pending({ kind: 'service' }))).rejects.toThrow('заказа');
 });
 
 test('webhook: GET → 405, пустое тело → 400', async () => {

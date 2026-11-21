@@ -5,6 +5,7 @@ import { alertAdmins, deliverAndAlert } from './delivery';
 import { formatDateMsk } from './dates';
 import { UUID } from './http';
 import { promotionHandler } from './promotions';
+import { serviceHandler } from './services';
 
 
 export type PaymentHandler = (deps: Deps, p: Payment) => Promise<void>;
@@ -36,7 +37,7 @@ export const handlers: Record<Payment['kind'], PaymentHandler> = {
     }
   },
   promotion: promotionHandler,
-  service: async () => {},
+  service: serviceHandler,
 };
 
 /**
