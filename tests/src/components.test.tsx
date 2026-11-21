@@ -33,6 +33,11 @@ test('ProductCard: автор в подписи; товар владельца �
   expect(screen.getByText('PDF · Полка')).toBeInTheDocument();
 });
 
+test('ProductCard: external без автора — только формат', () => {
+  render(<ProductCard product={{ ...product, kind: 'external', author: null }} onOpen={() => {}} />);
+  expect(screen.getByText('PDF')).toBeInTheDocument();
+});
+
 test('ProductCard row: бейдж и скидка не теряются, внутри button нет div', () => {
   const { container } = render(<ProductCard product={product} layout="row" onOpen={() => {}} />);
   expect(screen.getByText('Топ')).toBeInTheDocument();

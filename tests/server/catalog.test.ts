@@ -240,3 +240,19 @@ test('карточки несут имя автора: товар автора �
   const page = await (await get(`/products/${id(1)}`)).json();
   expect(byTitle(page.similar)['Автор свежий']).toBe('Автор11');
 });
+
+test('getAuthors падает → /home и /products отдают 200, author = null', async () => {
+  const { repo, get } = await seeded();
+  repo.getAuthors = async () => {
+    throw new Error('db down');
+  };
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const home = await get('/home');
+  expect(home.status).toBe(200);
+  expect((await home.json()).fresh.find((c: { id: string }) => c.id === id(3)).author).toBeNull();
+  const list = await get(`/products?section=${SEC}`);
+  expect(list.status).toBe(200);
+  expect((await list.json()).items.every((c: { author: string | null }) => c.author === null)).toBe(true);
+  expect(err).toHaveBeenCalled();
+  err.mockRestore();
+});

@@ -248,9 +248,13 @@ export class SupabaseRepo implements Repo {
   }
 
   async getAuthors(userIds: number[]): Promise<AuthorRow[]> {
-    if (userIds.length === 0) return [];
-    const rows = check(await this.db.from('authors').select(AUTHOR_COLS).in('user_id', userIds)) as AuthorDbRow[];
-    return rows.map(toAuthor);
+    // Порциями: длинный .in() раздувает URL запроса PostgREST сверх лимитов шлюза.
+    const out: AuthorRow[] = [];
+    for (let i = 0; i < userIds.length; i += 100) {
+      const rows = check(await this.db.from('authors').select(AUTHOR_COLS).in('user_id', userIds.slice(i, i + 100))) as AuthorDbRow[];
+      out.push(...rows.map(toAuthor));
+    }
+    return out;
   }
 
   async upsertAuthor(a: AuthorRow): Promise<void> {

@@ -25,7 +25,8 @@ type Props = { product: Card; layout?: 'card' | 'row'; onOpen(id: string): void 
  */
 export function ProductCard({ product: p, layout = 'card', onOpen }: Props) {
   const discount = discountOf(p);
-  const meta = `${FORMAT[p.format]} · ${p.author ?? 'Полка'}`;
+  const who = p.author ?? (p.kind === 'own' ? 'Полка' : null);
+  const meta = who ? `${FORMAT[p.format]} · ${who}` : FORMAT[p.format];
   const cover = p.coverUrl && <img src={p.coverUrl} alt="" loading="lazy" />;
   const badge = p.badge && <span className={`badge ${p.badge}`}>{BADGE[p.badge]}</span>;
   const disc = discount > 0 && <span className="disc">−{discount}%</span>;

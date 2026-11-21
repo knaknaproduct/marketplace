@@ -41,10 +41,15 @@ export function toPublicProduct(row: ProductRow): Product {
   return p;
 }
 
-/** user_id → имя автора для карточек: один запрос на всю выдачу. */
+/** user_id → имя автора для карточек. Имя косметическое: при сбое отдаём пустую карту (автор = null), выдача не падает. */
 export async function authorNamesOf(deps: Deps, rows: ProductRow[]): Promise<Map<number, string>> {
   const ids = [...new Set(rows.flatMap((p) => (p.authorId === null ? [] : [p.authorId])))];
-  return new Map((await deps.repo.getAuthors(ids)).map((a) => [a.userId, a.displayName]));
+  try {
+    return new Map((await deps.repo.getAuthors(ids)).map((a) => [a.userId, a.displayName]));
+  } catch (e) {
+    console.error('getAuthors failed', e);
+    return new Map();
+  }
 }
 
 export const toCard = (p: ProductRow, topIds: Set<string>, names: Map<number, string>): ProductCard => ({
@@ -90,26 +95,26 @@ export async function home(ctx: Ctx, deps: Deps): Promise<Response> {
     deps.repo.listCollections(),
   ]);
   const topIds = topIdsOf(promos);
-  const names = await authorNamesOf(deps, all);
   const byId = new Map(all.map((p) => [p.id, p]));
-  const card = (p: ProductRow) => toCard(p, topIds, names);
 
-  const banners = promos
+  const bannerRows = promos
     .filter((x) => x.type === 'banner')
     .sort((a, b) => (b.startsAt ?? 0) - (a.startsAt ?? 0) || a.id.localeCompare(b.id))
     .map((x) => byId.get(x.productId))
-    .filter((p): p is ProductRow => !!p)
-    .map(card);
+    .filter((p): p is ProductRow => !!p);
+  const collectionRows = collections.map((c) => ({ c, visible: c.productIds.map((id) => byId.get(id)).filter((p): p is ProductRow => !!p) }));
+  const freshRows = [...all].sort(byNewest).slice(0, FRESH);
+  // Имена — только для товаров, которые реально уходят в ответ.
+  const names = await authorNamesOf(deps, [...bannerRows, ...collectionRows.flatMap((x) => x.visible), ...freshRows]);
+  const card = (p: ProductRow) => toCard(p, topIds, names);
+  const banners = bannerRows.map(card);
 
   const body: HomePage = {
     banners,
     sections,
     // productIds тоже чистим: скрытые товары не должны попадать в ответ даже id-шниками.
-    collections: collections.map((c) => {
-      const visible = c.productIds.map((id) => byId.get(id)).filter((p): p is ProductRow => !!p);
-      return { ...c, productIds: visible.map((p) => p.id), products: visible.map(card) };
-    }),
-    fresh: [...all].sort(byNewest).slice(0, FRESH).map(card),
+    collections: collectionRows.map(({ c, visible }) => ({ ...c, productIds: visible.map((p) => p.id), products: visible.map(card) })),
+    fresh: freshRows.map(card),
   };
   return json(200, body);
 }
