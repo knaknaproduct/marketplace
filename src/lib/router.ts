@@ -5,11 +5,13 @@ import { tg } from './telegram';
 export type Tab = 'home' | 'catalog' | 'favorites' | 'purchases' | 'profile';
 /** Подэкран кабинета автора; edit — id товара. */
 export type AuthorView = 'new' | 'stats' | 'promo' | 'services' | { edit: string };
+/** Подэкран админки. */
+export type AdminView = 'catalog' | 'reports' | 'tariffs' | 'promo' | 'orders' | 'broadcast' | 'summary';
 export type Screen =
   | { name: 'product'; id: string }
   | { name: 'section'; id: string }
   | { name: 'author'; view?: AuthorView }
-  | { name: 'admin' };
+  | { name: 'admin'; view?: AdminView };
 /** q — поисковый запрос, с которым открывается каталог. */
 export type Route = { tab: Tab; screen?: Screen; q?: string };
 
@@ -26,8 +28,8 @@ function set(next: Route) {
 
 function back() {
   const s = current.screen;
-  // Из подэкрана кабинета — в сам кабинет, оттуда — на вкладку.
-  if (s?.name === 'author' && s.view) set({ tab: current.tab, screen: { name: 'author' } });
+  // Из подэкрана кабинета/админки — в сам кабинет, оттуда — на вкладку.
+  if ((s?.name === 'author' || s?.name === 'admin') && s.view) set({ tab: current.tab, screen: { name: s.name } });
   else if (s) set({ tab: current.tab });
 }
 
