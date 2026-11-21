@@ -97,7 +97,7 @@ export class MemoryRepo implements Repo {
   }
 
   async listSections(): Promise<Section[]> {
-    return this.sections.map((s) => ({ ...s }));
+    return this.sections.map((s) => ({ ...s })).sort((a, b) => a.sort - b.sort); // как order('sort') в SupabaseRepo
   }
 
   async listCollections(): Promise<Collection[]> {
@@ -291,6 +291,8 @@ export class MemoryRepo implements Repo {
   async deleteProduct(authorId: number | null, id: string): Promise<boolean> {
     const cur = this.products.get(id);
     if (!cur || cur.authorId !== authorId) return false;
+    // как FK promotions.product_id on delete restrict
+    if (this.promotions.some((x) => x.productId === id)) throw Object.assign(new Error('promotions: product in use'), { code: '23503' });
     this.products.delete(id);
     for (const k of [...this.favorites]) if (k.endsWith(`:${id}`)) this.favorites.delete(k);
     this.eventLog = this.eventLog.filter((e) => e.productId !== id);
