@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B · Журнал</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,800;1,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Вариант B — «Журнал»: бумага и чернила, крупные обложки, сериф-заголовки, сигнальный оранжево-красный */
+:root{--paper:#f4efe6;--card:#fbf8f2;--ink:#14120f;--mute:#6f685d;--rule:#14120f22;--acc:#ff4a1c;--acc-t:#fff;--page:#d9d2c5;--inv:#14120f;--inv-t:#f4efe6}
+@media (prefers-color-scheme:dark){:root{--paper:#121110;--card:#1b1a18;--ink:#efe9dd;--mute:#9a9286;--rule:#efe9dd22;--acc:#ff5a2e;--page:#050505;--inv:#efe9dd;--inv-t:#121110}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);font:15px/1.4 Inter,system-ui,sans-serif;color:var(--ink);padding:32px 16px;-webkit-font-smoothing:antialiased}
+.wrap{display:flex;gap:40px;justify-content:center;flex-wrap:wrap}
+.cap{text-align:center;color:var(--mute);font-size:11px;letter-spacing:.18em;margin-bottom:12px;font-weight:600}
+.phone{width:390px;max-width:100%;height:844px;border-radius:46px;background:var(--paper);position:relative;overflow:hidden;box-shadow:0 0 0 10px #0d0d0d,0 30px 60px -20px #0007}
+.scroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding-bottom:110px}.scroll::-webkit-scrollbar{display:none}
+.serif{font-family:"Playfair Display",Georgia,serif}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.status{height:50px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 32px 8px;font-weight:600;font-size:15px}
+/* Мастхед */
+.mast{display:flex;justify-content:space-between;align-items:flex-end;padding:6px 20px 10px;border-bottom:2px solid var(--ink);margin:0 0 0}
+.mast h1{font-family:"Playfair Display",serif;font-weight:800;font-size:38px;letter-spacing:-.02em;line-height:.9}
+.mast h1 i{color:var(--acc);font-style:normal}
+.mast small{font-size:10px;letter-spacing:.16em;color:var(--mute);text-align:right;line-height:1.5;font-weight:600}
+.search{display:flex;align-items:center;gap:10px;margin:0 20px;padding:12px 0;border-bottom:1px solid var(--rule);color:var(--mute);font-size:15px}
+.search svg{width:19px;height:19px;color:var(--ink)}
+.chips{display:flex;gap:18px;overflow-x:auto;padding:12px 20px;scrollbar-width:none;border-bottom:1px solid var(--rule)}
+.chip{flex:none;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);padding-bottom:2px}
+.chip.on{color:var(--ink);box-shadow:inset 0 -2px 0 var(--acc)}
+/* Обложка-баннер */
+.cover{margin:16px 20px 0;height:300px;position:relative;overflow:hidden;color:#fff;padding:20px;display:flex;flex-direction:column;justify-content:flex-end;
+ background:radial-gradient(120% 80% at 100% 0,#ff7a45 0,transparent 55%),radial-gradient(90% 70% at 0 100%,#2b1a66 0,transparent 60%),#3d1f4f}
+.cover:before{content:"";position:absolute;right:-60px;top:40px;width:260px;height:260px;border:1px solid #ffffff40;border-radius:50%}
+.cover:after{content:"";position:absolute;right:20px;top:90px;width:120px;height:120px;background:#ffffff14;border-radius:50%}
+.kick{font-size:10px;letter-spacing:.2em;font-weight:700;text-transform:uppercase}
+.cover h2{font-family:"Playfair Display",serif;font-size:36px;line-height:1;font-weight:800;margin:8px 0 10px;max-width:290px;position:relative;z-index:1}
+.cover p{font-size:13px;opacity:.85;max-width:260px;position:relative;z-index:1}
+.ad{position:absolute;top:14px;right:14px;font-size:9px;letter-spacing:.2em;border:1px solid #fff8;padding:3px 6px;font-weight:600}
+.cover .go{margin-top:14px;align-self:flex-start;background:#fff;color:#14120f;font-size:12px;font-weight:700;letter-spacing:.08em;padding:9px 14px;text-transform:uppercase;position:relative;z-index:1}
+/* Секции */
+.h{display:flex;justify-content:space-between;align-items:baseline;padding:28px 20px 12px}
+.h h3{font-family:"Playfair Display",serif;font-size:28px;font-weight:800;letter-spacing:-.01em}
+.h h3 em{font-style:italic;font-weight:600;color:var(--acc)}
+.h a{font-size:11px;letter-spacing:.14em;font-weight:700;text-transform:uppercase;color:var(--ink);text-decoration:none;border-bottom:1px solid}
+/* Топ — нумерованный список */
+.top{padding:0 20px}
+.tr{display:grid;grid-template-columns:44px 64px 1fr auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--rule)}
+.tr:last-child{border-bottom:1px solid var(--rule)}
+.num{font-family:"Playfair Display",serif;font-size:40px;font-weight:800;line-height:1;color:var(--acc)}
+.tc{width:64px;height:84px;position:relative;box-shadow:3px 3px 0 var(--ink)}
+.tr b{font-size:15px;font-weight:600;line-height:1.2;display:block}
+.tr span{font-size:12px;color:var(--mute)}
+.pp{text-align:right;font-weight:700;font-size:15px;white-space:nowrap}.pp s{display:block;font-size:12px;color:var(--mute);font-weight:400}
+/* Новинки — крупные обложки */
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px 14px;padding:0 20px}
+.bk{aspect-ratio:3/4;position:relative;overflow:hidden;color:#fff;padding:12px;display:flex;flex-direction:column;justify-content:space-between}
+.bk .k{font-size:9px;letter-spacing:.18em;font-weight:700;opacity:.9}
+.bk .t{font-family:"Playfair Display",serif;font-size:21px;line-height:1.02;font-weight:800}
+.tagx{position:absolute;top:0;right:0;background:var(--acc);color:#fff;font-size:10px;font-weight:700;letter-spacing:.1em;padding:4px 7px}
+.tagx.top{background:var(--ink);color:var(--paper)}
+.it .n{font-size:13.5px;font-weight:600;margin-top:8px;line-height:1.25}
+.it .m{font-size:11.5px;color:var(--mute);margin-top:2px}
+.it .p{font-weight:700;margin-top:4px}.it .p s{color:var(--mute);font-weight:400;font-size:12px;margin-left:6px}
+/* Наши продукты — инверсный разворот */
+.own{margin:32px 0 0;background:var(--inv);color:var(--inv-t);padding:24px 20px}
+.own .kick{color:var(--acc)}
+.own h3{font-family:"Playfair Display",serif;font-size:30px;line-height:1.02;font-weight:800;margin:6px 0 4px}
+.own h3 em{font-style:italic;font-weight:600}
+.own p{font-size:13px;opacity:.7}
+.orow{display:flex;gap:12px;overflow-x:auto;margin:18px -20px 0;padding:0 20px;scrollbar-width:none}
+.oc{flex:none;width:150px}
+.oc .bk{aspect-ratio:3/4}
+.oc .n{font-size:13px;font-weight:600;margin-top:8px}.oc .p{font-size:13px;margin-top:2px;opacity:.75}
+/* Таббар */
+.tabs{position:absolute;left:0;right:0;bottom:0;height:84px;background:var(--paper);border-top:2px solid var(--ink);display:flex;padding-top:10px;z-index:6}
+.tabs div{flex:1;text-align:center;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:5px}
+.tabs div.on{color:var(--ink)}.tabs div.on:before{content:"";width:6px;height:6px;background:var(--acc);border-radius:50%;order:2}
+.tabs svg{width:23px;height:23px}
+.home-ind{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:var(--ink);z-index:7}
+/* Карточка товара */
+.pcover{height:470px;position:relative;color:#fff;padding:20px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;
+ background:radial-gradient(100% 70% at 100% 0,#7b6cff 0,transparent 55%),radial-gradient(80% 60% at 0 100%,#ff4a1c99 0,transparent 60%),#1d1a3a}
+.pcover:before{content:"";position:absolute;left:-80px;bottom:120px;width:340px;height:340px;border:1px solid #ffffff2a;border-radius:50%}
+.pnav{display:flex;justify-content:space-between;position:relative;z-index:1;margin-top:44px}
+.rb{width:40px;height:40px;border-radius:50%;background:#ffffff22;backdrop-filter:blur(10px);display:grid;place-items:center}
+.pcover h1{font-family:"Playfair Display",serif;font-size:44px;font-weight:800;line-height:.98;letter-spacing:-.015em;position:relative;z-index:1}
+.pcover h1 em{font-style:italic;font-weight:600;color:#ffb199}
+.pcover .k{position:relative;z-index:1}
+.byline{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--rule)}
+.byline .a{display:flex;gap:10px;align-items:center}
+.ava{width:38px;height:38px;border-radius:50%;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-family:"Playfair Display",serif;font-weight:800}
+.byline span{font-size:11px;letter-spacing:.12em;color:var(--mute);text-transform:uppercase;font-weight:600;display:block}
+.byline b{font-size:15px}
+.heart{width:44px;height:44px;border:1.5px solid var(--ink);border-radius:50%;display:grid;place-items:center;color:var(--acc)}
+.pricebar{display:flex;align-items:baseline;gap:10px;padding:18px 20px 0}
+.pricebar b{font-family:"Playfair Display",serif;font-size:40px;font-weight:800;line-height:1}
+.pricebar s{color:var(--mute);font-size:17px}
+.pricebar em{font-style:normal;background:var(--acc);color:#fff;font-weight:700;font-size:12px;padding:3px 7px;letter-spacing:.05em}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);margin:16px 20px 0;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
+.facts div{padding:10px 0;text-align:center}.facts div+div{border-left:1px solid var(--rule)}
+.facts b{display:block;font-family:"Playfair Display",serif;font-size:22px;font-weight:800}
+.facts span{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);font-weight:600}
+.lede{padding:20px 20px 0;font-size:16px;line-height:1.5}
+.lede:first-letter{font-family:"Playfair Display",serif;float:left;font-size:58px;line-height:.82;padding:6px 8px 0 0;font-weight:800;color:var(--acc)}
+.toc{margin:16px 20px 0;list-style:none;counter-reset:c}
+.toc li{counter-increment:c;display:flex;gap:12px;padding:9px 0;border-top:1px solid var(--rule);font-size:14.5px}
+.toc li:before{content:"0" counter(c);font-weight:700;color:var(--acc);font-size:12px;padding-top:2px;letter-spacing:.05em}
+.sim{display:flex;gap:12px;overflow-x:auto;padding:0 20px;scrollbar-width:none}
+.sim .it{flex:none;width:136px}
+.note{margin:24px 20px 0;padding:12px 0 0;border-top:2px solid var(--ink);font-size:11.5px;line-height:1.45;color:var(--mute)}
+.note b{color:var(--ink);letter-spacing:.12em;font-size:10px;display:block;margin-bottom:4px}
+.note a{color:var(--ink);text-decoration:underline;display:inline-block;margin-top:4px}
+.cta{position:absolute;left:0;right:0;bottom:0;padding:12px 20px 30px;background:var(--paper);border-top:2px solid var(--ink);display:flex;gap:10px;z-index:6}
+.cta .sq{width:52px;height:52px;border:1.5px solid var(--ink);display:grid;place-items:center;color:var(--acc);flex:none}
+.btn{flex:1;height:52px;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-weight:700;font-size:14px;letter-spacing:.1em;text-transform:uppercase}
+.btn.acc{background:var(--acc);color:#fff}
+.alt{width:390px;max-width:100%;margin:18px auto 0;background:var(--paper);padding:12px 0 0;color:var(--ink)}
+.alt p{font-size:11px;letter-spacing:.1em;color:var(--mute);padding:0 20px;text-transform:uppercase;font-weight:600}
+.alt .cta{position:static}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="i-s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+ <symbol id="i-h" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></symbol>
+ <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20H4z"/></symbol>
+ <symbol id="i-cat" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+ <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+ <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></symbol>
+ <symbol id="i-arr" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+ <symbol id="i-ne" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+ <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+ <symbol id="i-sh" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></symbol>
+</svg>
+
+<div class="wrap">
+<!-- ===== ГЛАВНАЯ ===== -->
+<div>
+<p class="cap">ГЛАВНАЯ</p>
+<div class="phone"><div class="scroll">
+  <div class="status"><span>9:41</span><span style="font-size:12px">▂▄▆ 5G ▭</span></div>
+  <div class="mast"><h1>Полка<i>.</i></h1><small>ВЫПУСК № 47<br>НОЯБРЬ 2026</small></div>
+  <div class="search"><svg class="i"><use href="#i-s"/></svg>Что ищем сегодня?</div>
+  <div class="chips"><span class="chip on">Всё</span><span class="chip">Дети</span><span class="chip">Тело</span><span class="chip">Деньги</span><span class="chip">Стиль</span><span class="chip">ИИ</span></div>
+
+  <div class="cover"><span class="ad">РЕКЛАМА</span>
+    <span class="kick">Мини-курс · −20%</span>
+    <h2>Отчёт за пятницу — за 15 минут</h2>
+    <p>Нейросети для отчётов. Илья Соколов, 5 уроков.</p>
+    <span class="go">Смотреть →</span>
+  </div>
+
+  <div class="h"><h3>Топ <em>недели</em></h3><a>Все</a></div>
+  <div class="top">
+    <div class="tr"><span class="num">1</span><div class="tc" style="background:linear-gradient(160deg,#1e3c72,#0f1c3f)"></div><div><b>Засыпает без меня</b><span>PDF · Полка</span></div><div class="pp">990 ₽</div></div>
+    <div class="tr"><span class="num">2</span><div class="tc" style="background:linear-gradient(160deg,#3d3d3d,#111)"></div><div><b>V-силуэт за 40 минут в неделю</b><span>PDF · Полка</span></div><div class="pp">1 290 ₽<s>1 790</s></div></div>
+    <div class="tr"><span class="num">3</span><div class="tc" style="background:linear-gradient(160deg,#5b4bd6,#1d1a3a)"></div><div><b>Нейросети для отчётов</b><span>Мини-курс · Илья Соколов</span></div><div class="pp">1 990 ₽<s>2 490</s></div></div>
+  </div>
+
+  <div class="h"><h3>Новинки</h3><a>Все</a></div>
+  <div class="grid">
+    <div class="it"><div class="bk" style="background:linear-gradient(170deg,#0e6b55,#062a22)"><span class="tagx">NEW</span><span class="k">ТАБЛИЦА</span><span class="t">Бюджет за&nbsp;1&nbsp;вечер</span></div><div class="n">Бюджет за 1 вечер</div><div class="m">Таблица + разбор · Полка</div><div class="p">790 ₽</div></div>
+    <div class="it"><div class="bk" style="background:linear-gradient(170deg,#d9607a,#7a1f3a)"><span class="tagx">NEW</span><span class="k">PDF</span><span class="t">Ревность старшего</span></div><div class="n">Ревность старшего: 21 день</div><div class="m">PDF · Полка</div><div class="p">890 ₽</div></div>
+    <div class="it"><div class="bk" style="background:linear-gradient(170deg,#24394a,#0a1218)"><span class="tagx">NEW</span><span class="k">АУДИО · 7</span><span class="t">Медитации для сна</span></div><div class="n">Медитации для сна</div><div class="m">Аудио · Ольга Дым</div><div class="p">690 ₽</div></div>
+    <div class="it"><div class="bk" style="background:linear-gradient(170deg,#e08a2c,#8a3b0a)"><span class="tagx">−30%</span><span class="k">PDF</span><span class="t">Кето на неделю</span></div><div class="n">Кето: меню и список покупок</div><div class="m">PDF · Марина Лис</div><div class="p">490 ₽<s>700</s></div></div>
+  </div>
+
+  <div class="own">
+    <span class="kick">От редакции</span>
+    <h3>Сделано <em>нами</em> — оплата в&nbsp;приложении</h3>
+    <p>Файлы придут в чат с ботом сразу после оплаты.</p>
+    <div class="orow">
+      <div class="oc"><div class="bk" style="background:linear-gradient(170deg,#ff6a88,#9b2340)"><span class="k">PDF + КАЛЬКУЛЯТОР</span><span class="t">Сколько стоит свобода</span></div><div class="n">Сколько стоит свобода</div><div class="p">1 490 ₽</div></div>
+      <div class="oc"><div class="bk" style="background:linear-gradient(170deg,#b9a2e6,#4b3a7a)"><span class="k">PDF</span><span class="t">Капсула из 15 вещей</span></div><div class="n">Капсула из 15 вещей</div><div class="p">990 ₽</div></div>
+      <div class="oc"><div class="bk" style="background:linear-gradient(170deg,#43cea2,#185a5d)"><span class="k">PDF</span><span class="t">Живот после родов</span></div><div class="n">Плоский живот после родов</div><div class="p">1 190 ₽</div></div>
+    </div>
+  </div>
+</div>
+<div class="tabs">
+  <div class="on"><svg class="i"><use href="#i-home"/></svg>Главная</div>
+  <div><svg class="i"><use href="#i-cat"/></svg>Каталог</div>
+  <div><svg class="i"><use href="#i-h"/></svg>Избранное</div>
+  <div><svg class="i"><use href="#i-bag"/></svg>Покупки</div>
+  <div><svg class="i"><use href="#i-user"/></svg>Профиль</div>
+</div><div class="home-ind"></div>
+</div>
+</div>
+
+<!-- ===== КАРТОЧКА ТОВАРА ===== -->
+<div>
+<p class="cap">КАРТОЧКА · ТОВАР АВТОРА</p>
+<div class="phone"><div class="scroll">
+  <div class="pcover">
+    <div class="pnav"><span class="rb"><svg class="i"><use href="#i-back"/></svg></span><span class="rb"><svg class="i"><use href="#i-sh"/></svg></span></div>
+    <div><span class="kick k">Мини-курс · Работа и ИИ · Топ</span>
+    <h1>Нейросети для&nbsp;<em>отчётов</em></h1></div>
+  </div>
+  <div class="byline"><div class="a"><span class="ava">И</span><div><span>Автор</span><b>Илья Соколов</b></div></div><span class="heart"><svg class="i" style="fill:currentColor"><use href="#i-h"/></svg></span></div>
+  <div class="pricebar"><b>1 990 ₽</b><s>2 490</s><em>−20%</em></div>
+  <div class="facts"><div><b>5</b><span>уроков</span></div><div><b>2 ч</b><span>видео</span></div><div><b>12</b><span>промптов</span></div></div>
+  <p class="lede">Каждую пятницу вы собираете отчёт вручную. Этот курс показывает, как отдать рутину ChatGPT и не потерять в точности — на реальных таблицах.</p>
+  <ol class="toc"><li>Как устроен хороший отчёт</li><li>Промпты для таблиц и выводов</li><li>Графики без Excel-боли</li><li>Проверка цифр за 2 минуты</li><li>Шаблон, который работает сам</li></ol>
+
+  <div class="h"><h3>Похожие</h3><a>Все</a></div>
+  <div class="sim">
+    <div class="it"><div class="bk" style="background:linear-gradient(170deg,#0e6b55,#062a22)"><span class="tagx top">ПОЛКА</span><span class="k">ТАБЛИЦА</span><span class="t">Бюджет за 1 вечер</span></div><div class="n">Бюджет за 1 вечер</div><div class="p">790 ₽</div></div>
+    <div class="it"><div class="bk" style="background:linear-gradient(170deg,#ff6a88,#9b2340)"><span class="tagx top">ПОЛКА</span><span class="k">PDF</span><span class="t">Сколько стоит свобода</span></div><div class="n">Сколько стоит свобода</div><div class="p">1 490 ₽</div></div>
+    <div class="it"><div class="bk" style="background:linear-gradient(170deg,#2f5f4a,#0f2219)"><span class="k">МИНИ-КУРС</span><span class="t">Excel за выходные</span></div><div class="n">Excel за выходные</div><div class="p">1 490 ₽</div></div>
+  </div>
+
+  <div class="note"><b>ВАЖНО</b>Маркетплейс не проверяет товары авторов и не несёт за них ответственности. Покупка и оплата — напрямую у автора.<br><a>Пожаловаться</a></div>
+</div>
+<div class="cta">
+  <span class="sq"><svg class="i"><use href="#i-h"/></svg></span>
+  <span class="btn">Перейти к автору<svg class="i"><use href="#i-ne"/></svg></span>
+</div><div class="home-ind"></div>
+</div>
+<div class="alt"><p>Для нашего товара — оплата внутри:</p>
+  <div class="cta"><span class="sq"><svg class="i"><use href="#i-h"/></svg></span><span class="btn acc">Купить · 990 ₽<svg class="i"><use href="#i-arr"/></svg></span></div>
+</div>
+</div>
+</div>
+</body>
+</html>

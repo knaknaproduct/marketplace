@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Макеты маркетплейса</title>
+<style>
+:root{--bg:#f2f2f4;--card:#fff;--ink:#16161a;--mute:#6b6b75;--line:#e2e2e8;--acc:#2481cc}
+@media (prefers-color-scheme:dark){:root{--bg:#0e0e10;--card:#1a1a1e;--ink:#ececf0;--mute:#9a9aa5;--line:#2c2c32;--acc:#4a9ff0}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:32px 16px}
+h1{font-size:26px;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:6px 0 24px;max-width:760px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px}
+.v{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+.frame{height:420px;overflow:hidden;position:relative;border-bottom:1px solid var(--line)}
+.frame iframe{width:900px;height:1000px;border:0;transform:scale(.42);transform-origin:0 0;position:absolute;left:50%;margin-left:-189px;pointer-events:none}
+.txt{padding:14px 16px 16px}
+.txt b{font-size:17px}.txt p{color:var(--mute);margin-top:4px;font-size:14px}
+.txt a{display:inline-block;margin-top:10px;color:var(--acc);font-weight:600;text-decoration:none}
+</style>
+</head>
+<body>
+<h1>Маркетплейс мини-продуктов — 3 направления дизайна</h1>
+<p class="sub">В каждом файле два экрана 390×844: Главная и Карточка товара автора (под ней — вариант нижней панели для нашего товара). Тёмная тема — по системной настройке. «Полка» — рабочее название.</p>
+<div class="grid">
+  <div class="v"><div class="frame"><iframe src="a-native.html" title="A" loading="lazy"></iframe></div>
+    <div class="txt"><b>A · Нативный</b><p>Как родной экран Telegram: системный шрифт, цвета берутся из темы Telegram, кнопка внизу в стиле MainButton.</p><a href="a-native.html">Открыть →</a></div></div>
+  <div class="v"><div class="frame"><iframe src="b-editorial.html" title="B" loading="lazy"></iframe></div>
+    <div class="txt"><b>B · Журнал</b><p>Бумага и чернила: крупные обложки, сериф-заголовки, нумерованный топ, «от редакции» — продукты как выпуски журнала.</p><a href="b-editorial.html">Открыть →</a></div></div>
+  <div class="v"><div class="frame"><iframe src="c-boutique.html" title="C" loading="lazy"></iframe></div>
+    <div class="txt"><b>C · Бутик</b><p>Тёплые пастельные плитки, мягкие формы, иллюстрации вместо фото, плавающий таббар — уютная лавка для мам и «про себя».</p><a href="c-boutique.html">Открыть →</a></div></div>
+</div>
+</body>
+</html>

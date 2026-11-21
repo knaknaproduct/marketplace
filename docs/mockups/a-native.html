@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A · Нативный</title>
+<style>
+/* Вариант A — «Нативный»: строго на переменных темы Telegram (--tg-theme-*), с фолбэками под светлую/тёмную тему */
+:root{
+  --bg:var(--tg-theme-bg-color,#fff);
+  --bg2:var(--tg-theme-secondary-bg-color,#efeff4);
+  --sec:var(--tg-theme-section-bg-color,#fff);
+  --text:var(--tg-theme-text-color,#000);
+  --hint:var(--tg-theme-hint-color,#8e8e93);
+  --link:var(--tg-theme-link-color,#007aff);
+  --btn:var(--tg-theme-button-color,#2481cc);
+  --btn-t:var(--tg-theme-button-text-color,#fff);
+  --sep:var(--tg-theme-section-separator-color,#c8c7cc80);
+  --head:var(--tg-theme-header-bg-color,#f7f7f7);
+  --danger:var(--tg-theme-destructive-text-color,#ff3b30);
+  --green:#34c759;--gold:#ff9500;
+  --page:#dfe3e8;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:var(--tg-theme-bg-color,#000);
+  --bg2:var(--tg-theme-secondary-bg-color,#1c1c1d);
+  --sec:var(--tg-theme-section-bg-color,#2c2c2e);
+  --text:var(--tg-theme-text-color,#fff);
+  --hint:var(--tg-theme-hint-color,#98989e);
+  --link:var(--tg-theme-link-color,#3e88f7);
+  --btn:var(--tg-theme-button-color,#3e88f7);
+  --sep:var(--tg-theme-section-separator-color,#3d3d3f);
+  --head:var(--tg-theme-header-bg-color,#1c1c1d);
+  --page:#0b0b0c;
+}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);font:15px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased;padding:32px 16px}
+.wrap{display:flex;gap:40px;justify-content:center;flex-wrap:wrap}
+.cap{text-align:center;color:#8a8f98;font-size:13px;margin:0 0 12px;letter-spacing:.02em}
+.phone{width:390px;max-width:100%;height:844px;border-radius:46px;background:var(--bg2);position:relative;overflow:hidden;box-shadow:0 0 0 10px #111,0 30px 60px -20px #0006}
+.scroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding-bottom:110px}
+.scroll::-webkit-scrollbar{display:none}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* Шапка мини-приложения Telegram */
+.status{height:47px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 30px 6px 34px;font-weight:600;font-size:15px;background:var(--head)}
+.tgbar{display:flex;align-items:center;justify-content:space-between;height:44px;padding:0 16px;background:var(--head);border-bottom:.5px solid var(--sep);position:sticky;top:0;z-index:5}
+.tgbar b{font-size:16px;font-weight:600}.tgbar small{display:block;text-align:center;color:var(--hint);font-size:12px;font-weight:400}
+.tgbar a{color:var(--link);font-size:16px;text-decoration:none}
+.dots{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--link)}
+/* Поиск и чипы */
+.search{margin:10px 16px 0;height:36px;border-radius:10px;background:var(--sec);display:flex;align-items:center;gap:6px;padding:0 10px;color:var(--hint)}
+.search svg{width:17px;height:17px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 16px 4px;scrollbar-width:none}
+.chip{flex:none;height:32px;padding:0 14px;border-radius:16px;background:var(--sec);font-size:14px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.chip.on{background:var(--btn);color:var(--btn-t)}
+/* Баннер */
+.banner{margin:12px 16px 0;border-radius:14px;height:132px;position:relative;overflow:hidden;color:#fff;padding:16px;background:linear-gradient(120deg,#2b5876,#4e4376)}
+.banner:after{content:"";position:absolute;right:-30px;top:-30px;width:170px;height:170px;border-radius:50%;background:radial-gradient(circle,#ffffff30,transparent 70%)}
+.banner b{font-size:19px;line-height:1.15;display:block;max-width:230px}
+.banner p{font-size:13px;opacity:.85;margin-top:6px;max-width:220px}
+.ad{position:absolute;top:10px;right:12px;font-size:10px;padding:2px 6px;border-radius:5px;background:#0004;letter-spacing:.04em;z-index:1}
+.pager{display:flex;gap:5px;justify-content:center;margin-top:8px}.pager i{width:6px;height:6px;border-radius:3px;background:var(--sep)}.pager i.on{width:16px;background:var(--btn)}
+/* Заголовки секций */
+.h{display:flex;justify-content:space-between;align-items:baseline;padding:20px 16px 8px}
+.h h3{font-size:20px;font-weight:700;letter-spacing:-.01em}
+.h a{color:var(--link);font-size:15px;text-decoration:none}
+/* Карточки */
+.row{display:flex;gap:10px;overflow-x:auto;padding:0 16px;scrollbar-width:none}
+.card{flex:none;width:132px}
+.cv{border-radius:12px;aspect-ratio:3/4;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:10px;color:#fff}
+.cv .t{font-weight:700;font-size:13px;line-height:1.1;text-shadow:0 1px 8px #0003}
+.cv .f{position:absolute;left:8px;bottom:8px}
+.badge{position:absolute;top:7px;left:7px;font-size:10.5px;font-weight:600;padding:2px 6px;border-radius:6px;background:#fff;color:#000}
+.badge.top{background:var(--gold);color:#fff}.badge.own{background:var(--btn);color:#fff}.badge.new{background:var(--green);color:#fff}
+.disc{position:absolute;top:7px;right:7px;font-size:10.5px;font-weight:700;padding:2px 5px;border-radius:6px;background:var(--danger);color:#fff}
+.card .n{font-size:13.5px;margin-top:6px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .m{font-size:12px;color:var(--hint);margin-top:2px}
+.pr{margin-top:3px;font-weight:700;font-size:15px}.pr s{color:var(--hint);font-weight:400;font-size:12px;margin-left:5px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 10px;padding:0 16px}
+.grid .card{width:auto}
+.grid .cv{aspect-ratio:1/1}
+/* Наши продукты — список-секция в стиле настроек TG */
+.list{margin:0 16px;background:var(--sec);border-radius:12px;overflow:hidden}
+.li{display:flex;gap:12px;align-items:center;padding:10px 12px;position:relative}
+.li+.li:before{content:"";position:absolute;left:72px;right:0;top:0;border-top:.5px solid var(--sep)}
+.li .th{width:48px;height:48px;border-radius:10px;flex:none}
+.li .x{flex:1;min-width:0}.li .x b{font-weight:500;font-size:15px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li .x span{font-size:13px;color:var(--hint)}
+.li .p{font-weight:600;font-size:14px;color:var(--btn);background:color-mix(in srgb,var(--btn) 12%,transparent);padding:5px 10px;border-radius:14px}
+.foot{font-size:13px;color:var(--hint);padding:8px 32px 0}
+/* Таббар */
+.tabs{position:absolute;left:0;right:0;bottom:0;height:83px;background:color-mix(in srgb,var(--head) 92%,transparent);backdrop-filter:blur(20px);border-top:.5px solid var(--sep);display:flex;padding-top:7px;z-index:6}
+.tabs div{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;color:var(--hint)}
+.tabs div.on{color:var(--btn)}
+.tabs svg{width:26px;height:26px}
+.home-ind{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:var(--text);opacity:.85;z-index:7}
+/* Карточка товара */
+.hero{margin:12px 16px 0;border-radius:16px;aspect-ratio:4/3.3;position:relative;overflow:hidden;color:#fff;padding:18px;display:flex;flex-direction:column;justify-content:flex-end}
+.hero .t{font-size:30px;font-weight:800;line-height:1.02;letter-spacing:-.02em;max-width:270px}
+.hero .s{font-size:14px;opacity:.85;margin-top:6px}
+.thumbs{display:flex;gap:8px;padding:10px 16px 0}
+.thumbs i{width:54px;height:40px;border-radius:8px;background:var(--sec);border:2px solid transparent}
+.thumbs i.on{border-color:var(--btn)}
+.block{margin:12px 16px 0;background:var(--sec);border-radius:12px;padding:14px}
+.title{font-size:22px;font-weight:700;line-height:1.2;letter-spacing:-.01em}
+.meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.tag{font-size:12.5px;padding:3px 8px;border-radius:7px;background:var(--bg2);color:var(--hint)}
+.price{display:flex;align-items:center;gap:8px;margin-top:12px}
+.price b{font-size:26px;font-weight:800}.price s{color:var(--hint);font-size:16px}
+.price em{font-style:normal;font-size:13px;font-weight:700;color:#fff;background:var(--danger);padding:2px 7px;border-radius:7px}
+.author{display:flex;align-items:center;gap:10px}
+.ava{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#f7971e,#ffd200);display:grid;place-items:center;color:#fff;font-weight:700}
+.author .x{flex:1}.author .x span{display:block;font-size:13px;color:var(--hint)}
+.lbl{font-size:13px;color:var(--hint);text-transform:uppercase;letter-spacing:.02em;padding:16px 32px 6px}
+.desc{font-size:15px;line-height:1.45}
+.desc ul{margin-top:8px;padding-left:0;list-style:none}
+.desc li{padding:5px 0 5px 22px;position:relative;font-size:14.5px}
+.desc li:before{content:"";position:absolute;left:4px;top:11px;width:7px;height:7px;border-radius:50%;background:var(--btn)}
+.warn{display:flex;gap:8px;margin:12px 16px 0;padding:10px 12px;border-radius:12px;font-size:12.5px;line-height:1.35;color:var(--hint);background:var(--sec)}
+.warn svg{width:16px;height:16px;color:var(--gold);margin-top:1px}
+.warn a{color:var(--link);text-decoration:none;display:block;margin-top:4px}
+/* MainButton-зона */
+.cta{position:absolute;left:0;right:0;bottom:0;padding:10px 16px 30px;background:var(--bg2);border-top:.5px solid var(--sep);display:flex;gap:10px;z-index:6}
+.ib{width:50px;height:50px;border-radius:12px;background:var(--sec);display:grid;place-items:center;color:var(--danger);flex:none}
+.ib.s{color:var(--link)}
+.mb{flex:1;height:50px;border-radius:12px;background:var(--btn);color:var(--btn-t);font-weight:600;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px}
+.mb small{font-weight:400;opacity:.8}
+.alt{width:390px;max-width:100%;margin:18px auto 0;border-radius:16px;background:var(--bg2);padding:12px 0 2px;color:var(--text)}
+.alt .cta{position:static;border:0;padding:6px 16px 12px}
+.alt p{font-size:12px;color:var(--hint);padding:0 16px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="i-s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+ <symbol id="i-h" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></symbol>
+ <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20h-5v-6h-6v6H4z"/></symbol>
+ <symbol id="i-cat" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></symbol>
+ <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+ <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></symbol>
+ <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+ <symbol id="i-sh" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></symbol>
+ <symbol id="i-w" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17v.5"/></symbol>
+ <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+</svg>
+
+<div class="wrap">
+<!-- ===== ГЛАВНАЯ ===== -->
+<div>
+<p class="cap">ГЛАВНАЯ</p>
+<div class="phone"><div class="scroll">
+  <div class="status"><span>9:41</span><span style="font-size:13px;letter-spacing:.05em">▂▄▆ 5G ▭</span></div>
+  <div class="tgbar"><a>Закрыть</a><div><b>Полка</b><small>мини-приложение</small></div><span class="dots">•••</span></div>
+
+  <div class="search"><svg class="i"><use href="#i-s"/></svg>Гайды, курсы, аудио…</div>
+  <div class="chips">
+    <span class="chip on">Все</span><span class="chip">Дети</span><span class="chip">Тело</span><span class="chip">Деньги</span><span class="chip">Стиль</span><span class="chip">Работа и ИИ</span>
+  </div>
+
+  <div class="banner"><span class="ad">РЕКЛАМА</span>
+    <b>Нейросети для отчётов за 5 уроков</b><p>Мини-курс Ильи Соколова · −20% до воскресенья</p></div>
+  <div class="pager"><i class="on"></i><i></i><i></i></div>
+
+  <div class="h"><h3>Топ недели</h3><a>Все</a></div>
+  <div class="row">
+    <div class="card"><div class="cv" style="background:linear-gradient(160deg,#1e3c72,#2a5298)"><span class="badge top">Топ</span><span class="t">Засыпает без меня</span></div><div class="n">Засыпает без меня: сон за 14 вечеров</div><div class="m">PDF · 32 стр.</div><div class="pr">990 ₽</div></div>
+    <div class="card"><div class="cv" style="background:linear-gradient(160deg,#232526,#5b5f66)"><span class="badge top">Топ</span><span class="disc">−28%</span><span class="t">V-силуэт за 40 мин в неделю</span></div><div class="n">40 минут в неделю: V-силуэт дома</div><div class="m">PDF · 8 недель</div><div class="pr">1 290 ₽<s>1 790</s></div></div>
+    <div class="card"><div class="cv" style="background:linear-gradient(160deg,#614385,#516395)"><span class="badge top">Топ</span><span class="t">Нейро&shy;сети для отчётов</span></div><div class="n">Нейросети для отчётов</div><div class="m">Мини-курс · Илья С.</div><div class="pr">1 990 ₽<s>2 490</s></div></div>
+  </div>
+
+  <div class="h"><h3>Новинки</h3><a>Все</a></div>
+  <div class="grid">
+    <div class="card"><div class="cv" style="background:linear-gradient(150deg,#11998e,#38ef7d)"><span class="badge new">Новое</span><span class="t">Бюджет за 1 вечер</span></div><div class="n">Бюджет за 1 вечер: таблица + разбор</div><div class="m">Таблица · Полка</div><div class="pr">790 ₽</div></div>
+    <div class="card"><div class="cv" style="background:linear-gradient(150deg,#ee9ca7,#c76b8a)"><span class="badge new">Новое</span><span class="t">Ревность старшего</span></div><div class="n">Ревность старшего: мир за 21 день</div><div class="m">PDF · Полка</div><div class="pr">890 ₽</div></div>
+    <div class="card"><div class="cv" style="background:linear-gradient(150deg,#0f2027,#2c5364)"><span class="badge new">Новое</span><span class="t">7 аудио для сна</span></div><div class="n">Медитации для сна: 7 аудио</div><div class="m">Аудио · Ольга Дым</div><div class="pr">690 ₽</div></div>
+    <div class="card"><div class="cv" style="background:linear-gradient(150deg,#f7971e,#d35400)"><span class="badge new">Новое</span><span class="disc">−30%</span><span class="t">Кето-меню на неделю</span></div><div class="n">Кето на неделю: меню и список покупок</div><div class="m">PDF · Марина Лис</div><div class="pr">490 ₽<s>700</s></div></div>
+  </div>
+
+  <div class="h"><h3>От создателей Полки</h3><a>Все</a></div>
+  <div class="list">
+    <div class="li"><div class="th" style="background:linear-gradient(135deg,#ff6a88,#ff99ac)"></div><div class="x"><b>Сколько стоит свобода</b><span>PDF + калькулятор</span></div><span class="p">1 490 ₽</span></div>
+    <div class="li"><div class="th" style="background:linear-gradient(135deg,#a18cd1,#fbc2eb)"></div><div class="x"><b>Капсула из 15 вещей</b><span>PDF · стиль без шопинга</span></div><span class="p">990 ₽</span></div>
+    <div class="li"><div class="th" style="background:linear-gradient(135deg,#43cea2,#185a9d)"></div><div class="x"><b>Плоский живот после родов</b><span>PDF · 15 минут в день</span></div><span class="p">1 190 ₽</span></div>
+  </div>
+  <p class="foot">Оплата внутри приложения, файлы придут в чат с ботом.</p>
+</div>
+<div class="tabs">
+  <div class="on"><svg class="i"><use href="#i-home"/></svg>Главная</div>
+  <div><svg class="i"><use href="#i-cat"/></svg>Каталог</div>
+  <div><svg class="i"><use href="#i-h"/></svg>Избранное</div>
+  <div><svg class="i"><use href="#i-bag"/></svg>Покупки</div>
+  <div><svg class="i"><use href="#i-user"/></svg>Профиль</div>
+</div><div class="home-ind"></div>
+</div>
+</div>
+
+<!-- ===== КАРТОЧКА ТОВАРА (товар автора) ===== -->
+<div>
+<p class="cap">КАРТОЧКА · ТОВАР АВТОРА</p>
+<div class="phone"><div class="scroll">
+  <div class="status"><span>9:41</span><span style="font-size:13px;letter-spacing:.05em">▂▄▆ 5G ▭</span></div>
+  <div class="tgbar"><a>‹ Назад</a><div><b>Полка</b><small>мини-приложение</small></div><span class="dots">•••</span></div>
+
+  <div class="hero" style="background:radial-gradient(circle at 85% 15%,#8e7cff 0,transparent 45%),linear-gradient(160deg,#3a2f8f,#1c1846)">
+    <span class="badge top" style="top:14px;left:14px">Топ</span>
+    <span class="t">Нейросети для отчётов</span><span class="s">5 уроков · 2 часа · шаблоны промптов</span>
+  </div>
+  <div class="thumbs"><i class="on" style="background:linear-gradient(160deg,#3a2f8f,#1c1846)"></i><i></i><i></i></div>
+
+  <div class="block">
+    <div class="title">Нейросети для отчётов: еженедельный отчёт за 15 минут</div>
+    <div class="meta"><span class="tag">Мини-курс</span><span class="tag">Работа и ИИ</span><span class="tag">5 уроков</span></div>
+    <div class="price"><b>1 990 ₽</b><s>2 490 ₽</s><em>−20%</em></div>
+  </div>
+
+  <div class="block author"><div class="ava">ИС</div><div class="x"><b>Илья Соколов</b><span>Автор · 4 товара на Полке</span></div><svg class="i" style="color:var(--hint)"><use href="#i-ext"/></svg></div>
+
+  <div class="lbl">Что внутри</div>
+  <div class="block desc" style="margin-top:0">Курс для тех, кто каждую пятницу собирает отчёт вручную. Покажу, как отдать рутину ChatGPT и не потерять в точности.
+    <ul><li>5 видеоуроков по 20–25 минут</li><li>12 готовых промптов для таблиц и выводов</li><li>Шаблон отчёта в Google Таблицах</li></ul>
+  </div>
+
+  <div class="h"><h3>Похожие</h3><a>Все</a></div>
+  <div class="row">
+    <div class="card"><div class="cv" style="background:linear-gradient(160deg,#11998e,#38ef7d)"><span class="badge own">Полка</span><span class="t">Бюджет за 1 вечер</span></div><div class="n">Бюджет за 1 вечер</div><div class="pr">790 ₽</div></div>
+    <div class="card"><div class="cv" style="background:linear-gradient(160deg,#ff6a88,#ff99ac)"><span class="badge own">Полка</span><span class="t">Сколько стоит свобода</span></div><div class="n">Сколько стоит свобода</div><div class="pr">1 490 ₽</div></div>
+    <div class="card"><div class="cv" style="background:linear-gradient(160deg,#134e5e,#71b280)"><span class="t">Excel за выходные</span></div><div class="n">Excel за выходные</div><div class="pr">1 490 ₽</div></div>
+  </div>
+
+  <div class="warn"><svg class="i"><use href="#i-w"/></svg><div>Маркетплейс не проверяет товары авторов и не несёт за них ответственности. Оплата — напрямую у автора.<a>Пожаловаться на товар</a></div></div>
+</div>
+<div class="cta">
+  <div class="ib"><svg class="i" style="fill:currentColor"><use href="#i-h"/></svg></div>
+  <div class="ib s"><svg class="i"><use href="#i-sh"/></svg></div>
+  <div class="mb">Перейти к автору <svg class="i" style="width:18px;height:18px"><use href="#i-ext"/></svg></div>
+</div><div class="home-ind"></div>
+</div>
+<div class="alt"><p>Нижняя панель для <b>нашего</b> товара — оплата внутри приложения:</p>
+  <div class="cta"><div class="ib"><svg class="i"><use href="#i-h"/></svg></div><div class="mb"><svg class="i" style="width:18px;height:18px"><use href="#i-lock"/></svg>Купить · 990 ₽ <small>1 490</small></div></div>
+</div>
+</div>
+</div>
+</body>
+</html>

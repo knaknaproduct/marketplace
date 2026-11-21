@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C · Бутик</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800&family=Lora:ital,wght@1,500;1,600&display=swap" rel="stylesheet">
+<style>
+/* Вариант C — «Бутик»: тёплые пастельные плитки, мягкие формы, плавающий таббар */
+:root{--bg:#fbf6f0;--card:#fff;--ink:#3b2f2a;--mute:#9a8a80;--line:#efe4da;--acc:#e8775a;--acc2:#f6d7c9;--sage:#dfe8d6;--lil:#e6def3;--sky:#d8e7f0;--sand:#f6e6c8;--rose:#f7d9dc;--page:#eadfd3;--sh:0 8px 24px -12px #8a5a3f40}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1714;--card:#27201c;--ink:#f3e7dc;--mute:#a8988c;--line:#3a302a;--acc:#f08d6f;--acc2:#4a2f26;--sage:#2f3a2b;--lil:#352d44;--sky:#253540;--sand:#40351f;--rose:#46292d;--page:#0e0b09;--sh:0 8px 24px -12px #000}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);font:15px/1.4 Nunito,system-ui,sans-serif;color:var(--ink);padding:32px 16px;-webkit-font-smoothing:antialiased}
+.wrap{display:flex;gap:40px;justify-content:center;flex-wrap:wrap}
+.cap{text-align:center;color:var(--mute);font-size:12px;letter-spacing:.12em;margin-bottom:12px;font-weight:700}
+.phone{width:390px;max-width:100%;height:844px;border-radius:46px;background:var(--bg);position:relative;overflow:hidden;box-shadow:0 0 0 10px #2a211c,0 30px 60px -20px #5a3a2a66}
+.scroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding-bottom:120px}.scroll::-webkit-scrollbar{display:none}
+.ser{font-family:Lora,Georgia,serif;font-style:italic;font-weight:500}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.status{height:50px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 32px 8px;font-weight:700;font-size:15px}
+.hello{display:flex;justify-content:space-between;align-items:center;padding:8px 20px 0}
+.hello small{color:var(--mute);font-size:13px;font-weight:600}
+.hello h1{font-size:25px;font-weight:800;letter-spacing:-.01em;line-height:1.15}
+.hello h1 .ser{color:var(--acc);font-size:27px}
+.me{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#f6c7a8,#e8775a);border:3px solid var(--card);box-shadow:var(--sh)}
+.search{margin:16px 20px 0;height:50px;border-radius:25px;background:var(--card);box-shadow:var(--sh);display:flex;align-items:center;gap:10px;padding:0 6px 0 18px;color:var(--mute);font-weight:600}
+.search .f{margin-left:auto;width:38px;height:38px;border-radius:50%;background:var(--acc);display:grid;place-items:center;color:#fff}
+.search .f svg{width:18px;height:18px}
+.chips{display:flex;gap:10px;overflow-x:auto;padding:16px 20px 4px;scrollbar-width:none}
+.chip{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;font-weight:700;width:62px}
+.chip i{width:58px;height:58px;border-radius:20px;display:grid;place-items:center;font-style:normal}
+.chip i svg{width:26px;height:26px}
+.chip.on i{outline:2px solid var(--acc);outline-offset:2px}
+.banner{margin:16px 20px 0;border-radius:28px;padding:20px;position:relative;overflow:hidden;background:var(--sky);min-height:150px}
+.banner .ad{position:absolute;top:14px;right:16px;font-size:10px;font-weight:700;color:var(--mute);letter-spacing:.08em}
+.banner b{font-size:20px;font-weight:800;line-height:1.15;display:block;max-width:200px}
+.banner p{font-size:13px;color:var(--mute);margin-top:6px;max-width:190px;font-weight:600}
+.banner .pill{display:inline-block;margin-top:12px;background:var(--ink);color:var(--bg);font-weight:700;font-size:13px;padding:8px 14px;border-radius:20px}
+.banner svg.art{position:absolute;right:-10px;bottom:-10px;width:150px;height:150px}
+.h{display:flex;justify-content:space-between;align-items:center;padding:26px 20px 12px}
+.h h3{font-size:21px;font-weight:800;letter-spacing:-.01em}
+.h h3 .ser{color:var(--acc)}
+.h a{width:34px;height:34px;border-radius:50%;background:var(--card);box-shadow:var(--sh);display:grid;place-items:center}
+.h a svg{width:16px;height:16px}
+.row{display:flex;gap:14px;overflow-x:auto;padding:0 20px 14px;scrollbar-width:none}
+.pc{flex:none;width:170px;background:var(--card);border-radius:24px;padding:8px;box-shadow:var(--sh)}
+.tile{border-radius:18px;aspect-ratio:1/1;position:relative;display:grid;place-items:center;overflow:hidden}
+.tile svg.ill{width:64%;height:64%}
+.bd{position:absolute;top:8px;left:8px;font-size:11px;font-weight:800;padding:4px 9px;border-radius:12px;background:var(--card);color:var(--ink)}
+.bd.top{background:var(--ink);color:var(--bg)}.bd.mine{background:var(--acc);color:#fff}
+.lk{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;background:var(--card);display:grid;place-items:center;color:var(--acc)}
+.lk svg{width:16px;height:16px}
+.pc .n{font-weight:800;font-size:14px;line-height:1.25;margin:10px 4px 0;min-height:35px}
+.pc .m{font-size:12px;color:var(--mute);margin:2px 4px 0;font-weight:600}
+.pc .pr{display:flex;align-items:center;justify-content:space-between;margin:8px 4px 4px}
+.pc .pr b{font-size:16px;font-weight:800}.pc .pr s{color:var(--mute);font-size:12px;margin-left:5px;font-weight:600}
+.pc .add{width:30px;height:30px;border-radius:50%;background:var(--acc2);color:var(--acc);display:grid;place-items:center;font-weight:800}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 20px}
+.grid .pc{width:auto}
+.own{margin:12px 20px 0;border-radius:28px;background:var(--acc2);padding:20px}
+.own h3{font-size:20px;font-weight:800;line-height:1.2}
+.own h3 .ser{color:var(--acc)}
+.own p{font-size:13px;color:var(--mute);margin-top:4px;font-weight:600}
+.oi{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:20px;padding:8px;margin-top:10px}
+.oi .tile{width:56px;height:56px;border-radius:14px;flex:none;aspect-ratio:auto}
+.oi .tile svg{width:30px;height:30px}
+.oi div.x{flex:1}.oi b{font-weight:800;font-size:14px;display:block}.oi span{font-size:12px;color:var(--mute);font-weight:600}
+.oi .p{font-weight:800;padding:0 8px}
+/* Плавающий таббар */
+.tabs{position:absolute;left:14px;right:14px;bottom:26px;height:68px;border-radius:34px;background:var(--ink);display:flex;align-items:center;justify-content:space-around;padding:0 8px;z-index:6;box-shadow:0 12px 30px -10px #3b2f2a99}
+.tabs div{display:flex;align-items:center;gap:6px;color:var(--bg);opacity:.55;font-size:12.5px;font-weight:800;height:48px;padding:0 12px;border-radius:24px}
+.tabs div.on{opacity:1;background:var(--acc);color:#fff}
+.tabs div span{display:none}.tabs div.on span{display:inline}
+.home-ind{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:var(--ink);opacity:.8;z-index:7}
+/* Карточка */
+.top{display:flex;justify-content:space-between;padding:6px 20px 0}
+.rb{width:44px;height:44px;border-radius:50%;background:var(--card);box-shadow:var(--sh);display:grid;place-items:center}
+.rb.h{color:var(--acc)}
+.big{margin:14px 20px 0;border-radius:32px;height:330px;position:relative;display:grid;place-items:center;background:var(--lil);overflow:hidden}
+.big svg.ill{width:62%;height:62%}
+.big .bd{top:16px;left:16px;font-size:12px;padding:6px 12px}
+.dots{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:6px}
+.dots i{width:7px;height:7px;border-radius:4px;background:var(--ink);opacity:.25}.dots i.on{width:20px;opacity:.8}
+.info{padding:18px 20px 0}
+.fmt{display:flex;gap:6px;flex-wrap:wrap}
+.fmt span{font-size:12px;font-weight:700;padding:5px 11px;border-radius:14px;background:var(--card);box-shadow:var(--sh)}
+.info h1{font-size:26px;font-weight:800;line-height:1.15;letter-spacing:-.01em;margin-top:12px}
+.info h1 .ser{color:var(--acc);font-size:28px}
+.au{display:flex;align-items:center;gap:10px;margin-top:14px}
+.au .av{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#a9c4a0,#5f8a6a)}
+.au b{font-weight:800;font-size:14px}.au span{display:block;font-size:12px;color:var(--mute);font-weight:600}
+.au .ar{margin-left:auto;color:var(--mute)}
+.pbox{margin:16px 20px 0;background:var(--card);border-radius:24px;padding:16px 18px;display:flex;align-items:center;justify-content:space-between;box-shadow:var(--sh)}
+.pbox b{font-size:28px;font-weight:800}.pbox s{color:var(--mute);font-weight:600;margin-left:8px}
+.pbox em{font-style:normal;background:var(--sage);color:var(--ink);font-weight:800;font-size:13px;padding:6px 10px;border-radius:12px}
+.txt{padding:18px 20px 0;font-size:15px;line-height:1.55;font-weight:500}
+.ul{margin:12px 20px 0;display:grid;gap:8px}
+.ul div{display:flex;gap:10px;align-items:center;background:var(--card);border-radius:16px;padding:10px 12px;font-weight:700;font-size:14px}
+.ul i{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-style:normal;flex:none}
+.ul i svg{width:16px;height:16px}
+.note{margin:18px 20px 0;padding:12px 14px;border-radius:18px;border:1.5px dashed var(--line);font-size:12px;line-height:1.45;color:var(--mute);font-weight:600}
+.note a{color:var(--acc);text-decoration:none;font-weight:800}
+.cta{position:absolute;left:0;right:0;bottom:0;padding:14px 20px 30px;background:linear-gradient(transparent,var(--bg) 30%);display:flex;gap:10px;z-index:6}
+.cta .rb{width:56px;height:56px;color:var(--acc)}
+.btn{flex:1;height:56px;border-radius:28px;background:var(--ink);color:var(--bg);display:flex;align-items:center;justify-content:center;gap:10px;font-weight:800;font-size:16px;box-shadow:0 12px 30px -10px #3b2f2a99}
+.btn.acc{background:var(--acc);color:#fff}
+.btn small{opacity:.7;font-weight:700;text-decoration:line-through}
+.alt{width:390px;max-width:100%;margin:18px auto 0;background:var(--bg);border-radius:28px;padding:14px 0 0;color:var(--ink)}
+.alt p{font-size:12px;color:var(--mute);padding:0 20px;font-weight:700}
+.alt .cta{position:static;background:none;padding-bottom:16px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="i-s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+ <symbol id="i-h" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></symbol>
+ <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></symbol>
+ <symbol id="i-cat" viewBox="0 0 24 24"><circle cx="7.5" cy="7.5" r="3"/><circle cx="16.5" cy="7.5" r="3"/><circle cx="7.5" cy="16.5" r="3"/><circle cx="16.5" cy="16.5" r="3"/></symbol>
+ <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+ <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></symbol>
+ <symbol id="i-arr" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+ <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+ <symbol id="i-ne" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+ <symbol id="i-flt" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+ <symbol id="i-ok" viewBox="0 0 24 24"><path d="M5 12.5 10 17l9-10"/></symbol>
+ <!-- мини-иллюстрации для обложек -->
+ <symbol id="m-moon" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" fill="#fff6"/><path d="M60 22a30 30 0 1 0 18 46A26 26 0 0 1 60 22z" fill="#5b4b8a"/><circle cx="30" cy="30" r="3" fill="#fff"/><circle cx="74" cy="78" r="2" fill="#fff"/></symbol>
+ <symbol id="m-coin" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" fill="#fff6"/><rect x="26" y="56" width="10" height="20" rx="3" fill="#7a9a6a"/><rect x="45" y="44" width="10" height="32" rx="3" fill="#7a9a6a"/><rect x="64" y="30" width="10" height="46" rx="3" fill="#e8775a"/></symbol>
+ <symbol id="m-dress" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" fill="#fff6"/><path d="M40 22h20l-4 14 16 42H28l16-42z" fill="#e8775a"/><path d="M42 22h16" stroke="#3b2f2a" stroke-width="3"/></symbol>
+ <symbol id="m-wave" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" fill="#fff6"/><g fill="#4f7a96"><rect x="22" y="44" width="6" height="12" rx="3"/><rect x="33" y="34" width="6" height="32" rx="3"/><rect x="44" y="26" width="6" height="48" rx="3"/><rect x="55" y="36" width="6" height="28" rx="3"/><rect x="66" y="30" width="6" height="40" rx="3"/><rect x="77" y="44" width="6" height="12" rx="3"/></g></symbol>
+ <symbol id="m-spark" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" fill="#fff6"/><path d="M50 18c3 20 12 29 32 32-20 3-29 12-32 32-3-20-12-29-32-32 20-3 29-12 32-32z" fill="#7a63b8"/><circle cx="76" cy="24" r="5" fill="#e8775a"/></symbol>
+ <symbol id="m-leaf" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" fill="#fff6"/><path d="M28 72C28 40 50 24 76 24c0 28-18 48-48 48z" fill="#7a9a6a"/><path d="M30 70 64 36" stroke="#fff" stroke-width="3"/></symbol>
+ <symbol id="m-heart" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" fill="#fff6"/><path d="M50 76S24 60 24 40a13 13 0 0 1 26-6 13 13 0 0 1 26 6c0 20-26 36-26 36z" fill="#e07a86"/></symbol>
+ <symbol id="m-body" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" fill="#fff6"/><path d="M28 30h44l-14 22v26H42V52z" fill="#3b2f2a"/><circle cx="50" cy="20" r="0"/></symbol>
+</svg>
+
+<div class="wrap">
+<!-- ===== ГЛАВНАЯ ===== -->
+<div>
+<p class="cap">ГЛАВНАЯ</p>
+<div class="phone"><div class="scroll">
+  <div class="status"><span>9:41</span><span style="font-size:12px">▂▄▆ 5G ▭</span></div>
+  <div class="hello"><div><small>Добрый вечер, Аня</small><h1>Маленькие вещи, <span class="ser">большая польза</span></h1></div><span class="me"></span></div>
+  <div class="search"><svg class="i"><use href="#i-s"/></svg>Найти гайд или курс<span class="f"><svg class="i"><use href="#i-flt"/></svg></span></div>
+
+  <div class="chips">
+    <div class="chip on"><i style="background:var(--rose)"><svg class="i"><use href="#i-h"/></svg></i>Дети</div>
+    <div class="chip"><i style="background:var(--sage)"><svg viewBox="0 0 24 24" class="i"><path d="M6 12h12M8 9v6M16 9v6M4 11v2M20 11v2"/></svg></i>Тело</div>
+    <div class="chip"><i style="background:var(--sand)"><svg viewBox="0 0 24 24" class="i"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10h4a1.5 1.5 0 0 1 0 3h-3"/></svg></i>Деньги</div>
+    <div class="chip"><i style="background:var(--lil)"><svg viewBox="0 0 24 24" class="i"><path d="M9 4h6l-1 4 4 12H6l4-12z"/></svg></i>Стиль</div>
+    <div class="chip"><i style="background:var(--sky)"><svg viewBox="0 0 24 24" class="i"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/></svg></i>ИИ</div>
+  </div>
+
+  <div class="banner"><span class="ad">РЕКЛАМА</span>
+    <b>Отчёт за 15 минут с нейросетью</b><p>Мини-курс Ильи Соколова · −20% до воскресенья</p><span class="pill">Посмотреть</span>
+    <svg class="art"><use href="#m-spark"/></svg>
+  </div>
+
+  <div class="h"><h3>Топ <span class="ser">недели</span></h3><a><svg class="i"><use href="#i-arr"/></svg></a></div>
+  <div class="row">
+    <div class="pc"><div class="tile" style="background:var(--lil)"><span class="bd top">★ Топ</span><span class="lk"><svg class="i" style="fill:currentColor"><use href="#i-h"/></svg></span><svg class="ill"><use href="#m-moon"/></svg></div><div class="n">Засыпает без меня</div><div class="m">PDF · 32 страницы</div><div class="pr"><span><b>990 ₽</b></span><span class="add">+</span></div></div>
+    <div class="pc"><div class="tile" style="background:var(--sand)"><span class="bd top">★ Топ</span><span class="lk"><svg class="i"><use href="#i-h"/></svg></span><svg class="ill"><use href="#m-body"/></svg></div><div class="n">V-силуэт за 40 минут в неделю</div><div class="m">PDF · 8 недель</div><div class="pr"><span><b>1 290 ₽</b><s>1 790</s></span><span class="add">+</span></div></div>
+    <div class="pc"><div class="tile" style="background:var(--sky)"><span class="bd top">★ Топ</span><span class="lk"><svg class="i"><use href="#i-h"/></svg></span><svg class="ill"><use href="#m-spark"/></svg></div><div class="n">Нейросети для отчётов</div><div class="m">Мини-курс · Илья С.</div><div class="pr"><span><b>1 990 ₽</b></span><span class="add">+</span></div></div>
+  </div>
+
+  <div class="h" style="padding-top:12px"><h3>Новинки</h3><a><svg class="i"><use href="#i-arr"/></svg></a></div>
+  <div class="grid">
+    <div class="pc"><div class="tile" style="background:var(--sage)"><span class="bd">Новое</span><svg class="ill"><use href="#m-coin"/></svg></div><div class="n">Бюджет за 1 вечер</div><div class="m">Таблица · Полка</div><div class="pr"><b>790 ₽</b><span class="add">+</span></div></div>
+    <div class="pc"><div class="tile" style="background:var(--rose)"><span class="bd">Новое</span><svg class="ill"><use href="#m-heart"/></svg></div><div class="n">Ревность старшего</div><div class="m">PDF · Полка</div><div class="pr"><b>890 ₽</b><span class="add">+</span></div></div>
+    <div class="pc"><div class="tile" style="background:var(--sky)"><span class="bd">Новое</span><svg class="ill"><use href="#m-wave"/></svg></div><div class="n">Медитации для сна</div><div class="m">Аудио · Ольга Дым</div><div class="pr"><b>690 ₽</b><span class="add">+</span></div></div>
+    <div class="pc"><div class="tile" style="background:var(--sand)"><span class="bd" style="background:var(--acc);color:#fff">−30%</span><svg class="ill"><use href="#m-leaf"/></svg></div><div class="n">Кето на неделю</div><div class="m">PDF · Марина Лис</div><div class="pr"><span><b>490 ₽</b><s>700</s></span><span class="add">+</span></div></div>
+  </div>
+
+  <div class="h" style="padding-bottom:0"></div>
+  <div class="own">
+    <h3>Сделано <span class="ser">с любовью</span> — нами</h3>
+    <p>Оплата прямо здесь, файлы придут в чат</p>
+    <div class="oi"><div class="tile" style="background:var(--rose)"><svg><use href="#m-coin"/></svg></div><div class="x"><b>Сколько стоит свобода</b><span>PDF + калькулятор</span></div><span class="p">1 490 ₽</span></div>
+    <div class="oi"><div class="tile" style="background:var(--lil)"><svg><use href="#m-dress"/></svg></div><div class="x"><b>Капсула из 15 вещей</b><span>PDF · стиль без шопинга</span></div><span class="p">990 ₽</span></div>
+  </div>
+</div>
+<div class="tabs">
+  <div class="on"><svg class="i"><use href="#i-home"/></svg><span>Главная</span></div>
+  <div><svg class="i"><use href="#i-cat"/></svg><span>Каталог</span></div>
+  <div><svg class="i"><use href="#i-h"/></svg><span>Избранное</span></div>
+  <div><svg class="i"><use href="#i-bag"/></svg><span>Покупки</span></div>
+  <div><svg class="i"><use href="#i-user"/></svg><span>Профиль</span></div>
+</div><div class="home-ind"></div>
+</div>
+</div>
+
+<!-- ===== КАРТОЧКА ТОВАРА ===== -->
+<div>
+<p class="cap">КАРТОЧКА · ТОВАР АВТОРА</p>
+<div class="phone"><div class="scroll">
+  <div class="status"><span>9:41</span><span style="font-size:12px">▂▄▆ 5G ▭</span></div>
+  <div class="top"><span class="rb"><svg class="i"><use href="#i-back"/></svg></span><span class="rb h"><svg class="i" style="fill:currentColor"><use href="#i-h"/></svg></span></div>
+  <div class="big"><span class="bd top">★ Топ недели</span><svg class="ill"><use href="#m-spark"/></svg><div class="dots"><i class="on"></i><i></i><i></i></div></div>
+  <div class="info">
+    <div class="fmt"><span>Мини-курс</span><span>5 уроков</span><span>Работа и ИИ</span></div>
+    <h1>Нейросети для отчётов: <span class="ser">15 минут</span> вместо вечера</h1>
+    <div class="au"><span class="av"></span><div><b>Илья Соколов</b><span>автор · 4 товара</span></div><svg class="i ar"><use href="#i-arr"/></svg></div>
+  </div>
+  <div class="pbox"><div><b>1 990 ₽</b><s>2 490</s></div><em>−20%</em></div>
+  <p class="txt">Каждую пятницу собираете отчёт вручную? Покажу, как отдать рутину ChatGPT и не потерять в точности — на живых таблицах.</p>
+  <div class="ul">
+    <div><i style="background:var(--sky)"><svg class="i"><use href="#i-ok"/></svg></i>5 видеоуроков по 20–25 минут</div>
+    <div><i style="background:var(--sage)"><svg class="i"><use href="#i-ok"/></svg></i>12 готовых промптов</div>
+    <div><i style="background:var(--sand)"><svg class="i"><use href="#i-ok"/></svg></i>Шаблон отчёта в Google Таблицах</div>
+  </div>
+  <div class="h"><h3>Вам <span class="ser">понравится</span></h3><a><svg class="i"><use href="#i-arr"/></svg></a></div>
+  <div class="row">
+    <div class="pc" style="width:150px"><div class="tile" style="background:var(--sage)"><span class="bd mine">Полка</span><svg class="ill"><use href="#m-coin"/></svg></div><div class="n">Бюджет за 1 вечер</div><div class="pr"><b>790 ₽</b><span class="add">+</span></div></div>
+    <div class="pc" style="width:150px"><div class="tile" style="background:var(--rose)"><span class="bd mine">Полка</span><svg class="ill"><use href="#m-coin"/></svg></div><div class="n">Сколько стоит свобода</div><div class="pr"><b>1 490 ₽</b><span class="add">+</span></div></div>
+    <div class="pc" style="width:150px"><div class="tile" style="background:var(--lil)"><svg class="ill"><use href="#m-leaf"/></svg></div><div class="n">Excel за выходные</div><div class="pr"><b>1 490 ₽</b><span class="add">+</span></div></div>
+  </div>
+  <div class="note">Маркетплейс не проверяет товары авторов и не несёт за них ответственности. Оплата — напрямую у автора. <a>Пожаловаться</a></div>
+</div>
+<div class="cta"><span class="rb"><svg class="i"><use href="#i-h"/></svg></span><span class="btn">Перейти к автору<svg class="i"><use href="#i-ne"/></svg></span></div>
+<div class="home-ind"></div>
+</div>
+<div class="alt"><p>Для нашего товара — оплата в приложении:</p>
+  <div class="cta"><span class="rb"><svg class="i"><use href="#i-h"/></svg></span><span class="btn acc">Купить за 990 ₽ <small>1 490</small></span></div>
+</div>
+</div>
+</div>
+</body>
+</html>
