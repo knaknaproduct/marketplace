@@ -182,3 +182,25 @@ svg.i { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-widt
 .sheet textarea { width: 100%; border: 0; border-radius: 10px; padding: 10px; background: var(--sec); color: var(--text); font: inherit; resize: none; }
 .sheet .btns { display: flex; gap: 10px; }
 .sheet .ghost { flex: none; padding: 0 16px; color: var(--link); }
+
+/* Кабинет автора */
+.pform { padding-bottom: 24px; }
+.field { display: block; margin-top: 10px; }
+.field:first-child { margin-top: 0; }
+.field > span { display: block; font-size: 13px; color: var(--hint); margin-bottom: 4px; }
+.field input, .field textarea, .field select, .ta { width: 100%; border: 0; border-radius: 10px; padding: 10px; background: var(--bg2); color: var(--text); font: inherit; resize: none; }
+.field input[type='file'] { padding: 8px; }
+.block .note { margin: 6px 0 0; }
+.note.ok { color: var(--green); }
+.mb.sm { flex: none; height: 40px; font-size: 15px; margin-top: 10px; }
+.btns { display: flex; gap: 10px; margin-top: 10px; }
+.btns.pad { margin: 14px 16px 0; }
+.ghost { flex: none; padding: 0 16px; color: var(--link); }
+.pill { font-weight: 600; font-size: 14px; color: var(--btn); background: color-mix(in srgb, var(--btn) 12%, transparent); padding: 6px 12px; border-radius: 14px; white-space: nowrap; }
+.pv { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.pv img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; }
+.pvs { display: flex; flex-direction: column; }
+.chk { display: flex; align-items: center; gap: 10px; }
+.back-link { color: var(--link); padding: 12px 16px 0; display: block; }
+.del { display: block; margin: 16px auto 0; color: var(--danger); }
+.li.stat { cursor: default; }

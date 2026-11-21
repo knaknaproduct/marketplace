@@ -1,0 +1,114 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AuthorHome } from '../../src/screens/author/AuthorHome';
+import { ProductForm } from '../../src/screens/author/ProductForm';
+import { Promotions } from '../../src/screens/author/Promotions';
+import { Subscription } from '../../src/screens/author/Subscription';
+import { cleanup, ME, mockApi, mockTelegram, page } from './helpers';
+
+let tg: ReturnType<typeof mockTelegram>;
+beforeEach(() => void (tg = mockTelegram()));
+afterEach(cleanup);
+
+const now = () => Math.floor(Date.now() / 1000);
+const author = (over: Record<string, unknown> = {}) => ({ userId: 1, displayName: 'Илья', avatarUrl: null, contactUrl: 'https://t.me/ilya', trialUntil: null, paidUntil: null, ...over });
+const sections = [{ id: '11111111-1111-4111-8111-111111111111', title: 'Сон', emoji: '😴', sort: 1 }];
+const fill = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+test('форма: пустое название и buyUrl не на https:// — ошибки у полей, запрос не уходит', async () => {
+  const { calls } = mockApi({ 'POST /api/author/products': page() });
+  render(<ProductForm sections={sections} onSaved={() => {}} onCancel={() => {}} />);
+  fill('Краткое описание', 'Короткое описание товара');
+  fill('Цена, ₽', '500');
+  fill('Ссылка на покупку', 'http://shop.example/x');
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByText('Введите название от 3 символов')).toBeInTheDocument();
+  expect(screen.getByText('Ссылка должна начинаться с https://')).toBeInTheDocument();
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+});
+
+test('форма: валидные данные уходят без kind/authorId/fileIds', async () => {
+  const onSaved = vi.fn();
+  const { calls } = mockApi({ 'POST /api/author/products': page() });
+  render(<ProductForm sections={sections} onSaved={onSaved} onCancel={() => {}} />);
+  fill('Название', 'Сон за 14 вечеров');
+  fill('Краткое описание', 'Короткое описание товара');
+  fill('Цена, ₽', '500');
+  fill('Ссылка на покупку', 'https://t.me/shop');
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  const body = calls.find((c) => c.method === 'POST')!.body as Record<string, unknown>;
+  expect(body).toMatchObject({ title: 'Сон за 14 вечеров', price: 500, buyUrl: 'https://t.me/shop', status: 'draft' });
+  expect(Object.keys(body)).not.toEqual(expect.arrayContaining(['kind']));
+  expect(body).not.toHaveProperty('authorId');
+  expect(body).not.toHaveProperty('fileIds');
+});
+
+test('обложка уходит в /api/author/images?type=cover, показывается превью; большой файл не загружается', async () => {
+  const { calls } = mockApi({ 'POST /api/author/images': { url: '/api/img/1/abc.png' } });
+  render(<ProductForm sections={sections} onSaved={() => {}} onCancel={() => {}} />);
+  const input = screen.getByLabelText('Обложка');
+  fireEvent.change(input, { target: { files: [new File(['x'.repeat(3 * 1024 * 1024)], 'big.png', { type: 'image/png' })] } });
+  expect(await screen.findByText('Файл больше 2 МБ')).toBeInTheDocument();
+  expect(calls).toHaveLength(0);
+  fireEvent.change(input, { target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+  const img = await screen.findByAltText('Обложка товара');
+  expect(img).toHaveAttribute('src', '/api/img/1/abc.png');
+  expect(calls[0].path).toBe('/api/author/images?type=cover');
+});
+
+test('подписка: пробный период, активна, закончилась с кнопкой оплаты', async () => {
+  const day = 86_400;
+  const { unmount } = render(<Subscription author={author({ trialUntil: now() + 5 * day })} />);
+  expect(screen.getByText(/Пробный период до \d{2}\.\d{2}\.\d{4}/)).toBeInTheDocument();
+  unmount();
+  const u2 = render(<Subscription author={author({ paidUntil: now() + 5 * day })} />);
+  expect(screen.getByText(/Активна до \d{2}\.\d{2}\.\d{4}/)).toBeInTheDocument();
+  u2.unmount();
+
+  const { calls } = mockApi({ 'POST /api/author/subscription': { url: 'https://pay.example/1' } });
+  render(<Subscription author={author({ paidUntil: now() - day })} />);
+  expect(screen.getByText('Закончилась — товары скрыты из каталога')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Оплатить подписку' }));
+  await waitFor(() => expect(tg.openLink).toHaveBeenCalledWith('https://pay.example/1'));
+  expect(calls[0].path).toBe('/api/author/subscription');
+});
+
+test('продвижение: при freeFrom > now — «Свободно с <дата>», иначе «Свободно сейчас»; оплата открывает ссылку', async () => {
+  const future = now() + 10 * 86_400;
+  const { calls } = mockApi({
+    'GET /api/author/promotions/offer': [
+      { type: 'top', title: 'Топ раздела', price: 500, days: 7, freeFrom: future },
+      { type: 'mailing', title: 'Рассылка', price: 300, days: 0, freeFrom: now() },
+    ],
+    'GET /api/author/promotions': [],
+    'POST /api/author/promotions': { url: 'https://pay.example/p' },
+  });
+  render(<Promotions products={[page({ id: '22222222-2222-4222-8222-222222222222', status: 'published' }) as never]} />);
+  expect(await screen.findByText(/Свободно с \d{2}\.\d{2}\.\d{4}/)).toBeInTheDocument();
+  expect(screen.getByText(/Свободно сейчас/)).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Оплатить' })[0]);
+  await waitFor(() => expect(tg.openLink).toHaveBeenCalledWith('https://pay.example/p'));
+  expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ productId: '22222222-2222-4222-8222-222222222222', type: 'top' });
+});
+
+test('кабинет: не автор — форма «Стать автором»; ссылка не https — ошибка; автор — список товаров и статус подписки', async () => {
+  const { calls } = mockApi({ 'GET /api/me': ME, 'POST /api/author': author() });
+  const { unmount } = render(<AuthorHome />);
+  await screen.findByText('Стать автором', { selector: 'h1' });
+  fill('Имя автора', 'Илья');
+  fill('Ссылка для связи', 'ftp://x');
+  fireEvent.click(screen.getByRole('button', { name: 'Стать автором' }));
+  expect(await screen.findByText('Ссылка должна начинаться с https://')).toBeInTheDocument();
+  expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  unmount();
+
+  mockTelegram();
+  mockApi({
+    'GET /api/me': { ...ME, author: author({ paidUntil: now() + 86_400 }) },
+    'GET /api/author/products': [page({ title: 'Мой товар' })],
+    'GET /api/home': { banners: [], sections, collections: [], fresh: [] },
+  });
+  render(<AuthorHome />);
+  expect(await screen.findByText('Мой товар')).toBeInTheDocument();
+  expect(screen.getByText(/Активна до/)).toBeInTheDocument();
+});
