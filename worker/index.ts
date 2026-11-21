@@ -1,6 +1,7 @@
 import type { Fetcher } from '@cloudflare/workers-types';
 import { telegramBot } from '../server/bot';
 import { parseAdminIds, type Deps } from '../server/deps';
+import { runCron } from '../server/cron';
 import { makeHandler } from '../server/handler';
 import { MemoryRepo } from '../server/repo.memory';
 
@@ -18,11 +19,11 @@ export interface Env {
   APP_LINK: string;
 }
 
-let handler: ((req: Request) => Promise<Response>) | undefined;
+let cached: { deps: Deps; handler: (req: Request) => Promise<Response> } | undefined;
 
-/** Собирается один раз на изолят. Реальный Repo подключается позже. */
-function getHandler(env: Env) {
-  if (!handler) {
+/** Собирается один раз на изолят (общие deps для запросов и крона). Реальный Repo подключается позже. */
+function getApp(env: Env) {
+  if (!cached) {
     const deps: Deps = {
       repo: new MemoryRepo(),
       bot: telegramBot(env.BOT_TOKEN),
@@ -34,17 +35,18 @@ function getHandler(env: Env) {
       botWebhookSecret: env.BOT_WEBHOOK_SECRET,
       cronSecret: env.CRON_SECRET,
     };
-    handler = makeHandler(deps);
+    cached = { deps, handler: makeHandler(deps) };
   }
-  return handler;
+  return cached;
 }
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    if (new URL(req.url).pathname.startsWith('/api/')) return getHandler(env)(req);
+    if (new URL(req.url).pathname.startsWith('/api/')) return getApp(env).handler(req);
     return (await env.ASSETS.fetch(req as never)) as unknown as Response;
   },
-  async scheduled(): Promise<void> {
-    // Заглушка до Task 11.
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    // Крон-триггер (wrangler.jsonc): те же deps, что у запросов. Ошибка уходит в логи Workers.
+    await runCron(getApp(env).deps);
   },
 };

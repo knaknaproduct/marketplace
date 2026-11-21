@@ -25,8 +25,9 @@ test('GET /api/me без x-init-data → 401', async () => {
   expect(await res.json()).toEqual({ error: 'Нет авторизации' });
 });
 
+// /api/cron публичен для initData, но закрыт x-cron-secret (см. cron.test.ts).
 test('публичные пути не требуют авторизации', async () => {
-  for (const p of ['img/a', 'pay/webhook', 'bot/webhook', 'cron']) {
+  for (const p of ['img/a', 'pay/webhook', 'bot/webhook']) {
     const res = await handle(new Request(`http://x/api/${p}`));
     expect(res.status).not.toBe(401);
   }

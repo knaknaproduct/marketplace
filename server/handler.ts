@@ -7,6 +7,9 @@ import { authorRoute, serveImage } from './routes/author';
 import { me, purchases, resend, sourceOf } from './routes/me';
 import { buy } from './routes/billing';
 import { payWebhook, botWebhook } from './routes/webhooks';
+import { adminRoute } from './routes/admin';
+import { cronEndpoint } from './routes/cron';
+import { listServices } from './routes/services';
 
 /** Пути, не требующие x-init-data. */
 const PUBLIC = [/^health$/, /^img\/.+/, /^pay\/webhook$/, /^bot\/webhook$/, /^cron$/];
@@ -37,6 +40,7 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
       if (req.method === 'GET' && route[0] === 'img') return await serveImage(deps, route.slice(1).join('/'));
       if (path === 'pay/webhook') return await payWebhook(req, deps);
       if (path === 'bot/webhook') return await botWebhook(req, deps);
+      if (path === 'cron') return await cronEndpoint(req, deps);
       if (PUBLIC.some((re) => re.test(path))) throw new HttpError(404, 'Не найдено');
 
       const ctx = await authenticate(req, deps);
@@ -53,6 +57,8 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
           return await setFavorite(ctx, deps, route[1], req.method === 'PUT');
         }
       }
+      if (req.method === 'GET' && path === 'services') return await listServices(deps);
+      if (route[0] === 'admin') return await adminRoute(ctx, deps, req, route);
       if (route[0] === 'author') return await authorRoute(ctx, deps, req, route);
       if (req.method === 'POST' && path === 'events') return await addEvent(ctx, deps, await body(req));
       if (req.method === 'POST' && path === 'reports') return await addReport(ctx, deps, await body(req));
