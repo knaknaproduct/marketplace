@@ -1,10 +1,13 @@
 // Прогон контракта Repo против живого Supabase и уборка своих строк.
+// ТОЛЬКО НА ТЕСТОВОМ ПРОЕКТЕ: прогон временно меняет общие строки — тариф mailing и аренду крона (cron_lock).
+// Ctrl+C: контракт останавливается, уборка выполняется; ошибка уборки — код выхода 1.
 // Запуск: npx tsx scripts/smoke-repo.ts   (SUPABASE_URL и SUPABASE_SERVICE_ROLE_KEY — в .dev.vars)
 // Все строки контракта помечены случайным prefix (8 hex): uuid-ключи `${prefix}-0000-4000-8000-…`,
 // user id в диапазоне userBase…userBase+999, промо-коды `${prefix}-…`, картинки `${prefix}/…`.
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
+import type { Repo } from '../server/repo';
 import { SupabaseRepo } from '../server/repo.supabase';
 import { runRepoContract } from '../tests/server/repo.contract';
 
@@ -32,14 +35,48 @@ const userLo = 1_000_000_000_000 + parseInt(prefix, 16) * 1000;
 const userHi = userLo + 999;
 const db = createClient(url, key, { auth: { persistSession: false } });
 
+/** Аренды контракта — далёкое будущее (FUT в repo.contract.ts); настоящая аренда крона сюда не попадает. */
+const CONTRACT_LOCK_FROM = 4_000_000_000;
+
+let failed = false;
+let interrupted = false;
+
 type Q = { error: { message: string } | null };
-async function del(table: string, col: string, lo: string | number, hi: string | number): Promise<void> {
-  const r = (await db.from(table).delete().gte(col, lo).lte(col, hi)) as Q;
-  if (r.error) console.error(`cleanup ${table}.${col}: ${r.error.message}`);
+/** Шаг уборки: ошибка не мешает остальным шагам, но прогон считается неуспешным. */
+async function tidy(what: string, q: PromiseLike<Q>): Promise<void> {
+  let message: string | undefined;
+  try {
+    message = (await q).error?.message;
+  } catch (e) {
+    message = e instanceof Error ? e.message : String(e);
+  }
+  if (message === undefined) return;
+  failed = true;
+  console.error(`уборка ${what}: ${message}`);
+}
+const del = (table: string, col: string, lo: string | number, hi: string | number): Promise<void> =>
+  tidy(`${table}.${col}`, db.from(table).delete().gte(col, lo).lte(col, hi));
+
+/** Repo, который после Ctrl+C отказывает на каждом вызове: контракт быстро доходит до конца и не пишет во время уборки. */
+function interruptible(repo: Repo): Repo {
+  return new Proxy(repo, {
+    get(target, prop) {
+      const v = Reflect.get(target, prop, target) as unknown;
+      if (typeof v !== 'function') return v;
+      return async (...args: unknown[]) => {
+        if (interrupted) throw new Error('прервано');
+        return v.apply(target, args) as unknown;
+      };
+    },
+  });
 }
 
+type TariffRow = { price: number; days: number; slots: number | null };
+
 /** Порядок учитывает FK: restrict (promotions→products, orders→services/authors, products→authors, payments/authors→users). */
-async function cleanup(): Promise<void> {
+async function cleanup(mailing: TariffRow): Promise<void> {
+  await tidy('tariffs.mailing', db.from('tariffs').update(mailing).eq('code', 'mailing'));
+  await tidy('cron_lock', db.from('cron_lock').update({ locked_until: 0 }).eq('id', 1).gte('locked_until', CONTRACT_LOCK_FROM));
   await del('orders', 'author_id', userLo, userHi);
   await del('promotions', 'product_id', uuidLo, uuidHi);
   await del('promotions', 'id', uuidLo, uuidHi);
@@ -55,20 +92,36 @@ async function cleanup(): Promise<void> {
   await del('payments', 'user_id', userLo, userHi);
   await del('authors', 'user_id', userLo, userHi);
   await del('users', 'id', userLo, userHi);
-  await del('promo_links', 'code', `${prefix}-`, `${prefix}-￿`);
-  const rm = await db.storage.from('images').remove([`${prefix}/cover.png`]);
-  if (rm.error) console.error(`cleanup storage: ${rm.error.message}`);
+  // like, а не диапазон: порядок строк зависит от collation базы
+  await tidy('promo_links', db.from('promo_links').delete().like('code', `${prefix}-%`));
+  await tidy('storage', db.storage.from('images').remove([`${prefix}/cover.png`]));
 }
 
 console.log(`prefix ${prefix}`);
-let failed = false;
+const before = await db.from('tariffs').select('price, days, slots').eq('code', 'mailing').maybeSingle();
+if (before.error || !before.data) {
+  console.error(`Не прочитан тариф mailing — применены ли миграции? ${before.error?.message ?? 'строки нет'}`);
+  process.exit(2);
+}
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, () => {
+    if (!interrupted) console.error('Прерывание: останавливаю проверки и убираю за собой, подождите…');
+    interrupted = true;
+  });
+}
 try {
-  await runRepoContract(async () => new SupabaseRepo(url, key), { prefix, log: console.log });
+  await runRepoContract(async () => interruptible(new SupabaseRepo(url, key)), {
+    prefix,
+    log: (line) => {
+      if (!interrupted) console.log(line);
+    },
+  });
   console.log('Контракт Repo на Supabase: все проверки OK');
 } catch (e) {
   failed = true;
-  console.error(e instanceof Error ? e.message : e);
+  if (!interrupted) console.error(e instanceof Error ? e.message : e);
 } finally {
-  await cleanup();
+  await cleanup(before.data as TariffRow);
 }
-process.exit(failed ? 1 : 0);
+if (interrupted) console.error(failed ? 'Прогон прерван.' : 'Прерывание пришло после окончания проверок.');
+process.exit(interrupted ? 130 : failed ? 1 : 0);

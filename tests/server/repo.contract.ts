@@ -253,6 +253,9 @@ export async function runRepoContract(makeRepo: () => Promise<Repo>, opts: Contr
     // getAuthors — пачкой, пропуская отсутствующих
     assert.deepEqual(sorted((await repo.getAuthors([aTrial, aPaid, 999_999_999])).map((a) => String(a.userId))), sorted([String(aTrial), String(aPaid)]));
     assert.deepEqual(await repo.getAuthors([]), []);
+    // больше 100 id — SupabaseRepo режет запрос на порции, авторы из разных порций не теряются
+    const absent = Array.from({ length: 150 }, (_, i) => 999_000_000 + i);
+    assert.deepEqual(sorted((await repo.getAuthors([aTrial, ...absent, aPaid])).map((a) => String(a.userId))), sorted([String(aTrial), String(aPaid)]));
   });
 
   // ---------------------------------------------------------------- избранное

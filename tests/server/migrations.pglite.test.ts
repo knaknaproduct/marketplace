@@ -4,10 +4,11 @@
 //
 // Что подставлено вместо Supabase (и только оно; всё остальное — настоящий SQL миграций):
 //   - роли service_role (bypassrls, как в Supabase), anon, authenticated — nologin;
-//   - схема storage с таблицей buckets(id, name, public): на неё ссылается insert в 0001.
+//   - схема storage с таблицей buckets(id, name, public): на неё ссылается insert в 0001;
+//   - дефолтные права Supabase: новые таблицы, последовательности и функции public сразу доступны anon и authenticated.
+//     Миграции обязаны их отозвать — это и проверяет блок «права доступа».
 // Ограничения PGlite: один сеанс (гонку параллельных advisory-lock'ов не проверить — проверяется лишь то, что
-// pg_advisory_xact_lock проходит); дефолтные права Supabase (alter default privileges ... to anon) не воспроизводятся —
-// как в новых проектах, поэтому проверка «у anon нет прав» опирается на явные revoke/grant в миграциях.
+// pg_advisory_xact_lock проходит).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
@@ -40,6 +41,10 @@ beforeAll(async () => {
     create role authenticated nologin;
     create schema storage;
     create table storage.buckets (id text primary key, name text, public boolean);
+    grant usage on schema public to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
   `);
   for (const f of files) {
     try {
@@ -106,7 +111,7 @@ async function addPromo(productId: string, type: string, startsAt: number | null
 // ---------------------------------------------------------------- миграции
 describe('миграции', () => {
   it('все файлы применились по порядку, схема на месте', async () => {
-    expect(files.length).toBe(12);
+    expect(files.length).toBe(13);
     expect(files[0]).toBe('0001_init.sql');
     const tables = (await rows("select tablename from pg_tables where schemaname = 'public' order by 1")).map((r) => r.tablename);
     expect(tables).toEqual([
@@ -547,6 +552,19 @@ describe('права доступа', () => {
       expect(await scalar("select has_sequence_privilege($1, 'public.events_id_seq', 'usage')", [role])).toBe(false);
     }
     expect(await scalar("select has_sequence_privilege('service_role', 'public.events_id_seq', 'usage')")).toBe(true);
+  });
+
+  it('таблица из будущей миграции не открывается anon и authenticated, service_role её видит', async () => {
+    await db.exec('create table future_table (id bigint generated always as identity primary key)');
+    try {
+      for (const role of ['anon', 'authenticated']) {
+        expect(await scalar("select has_table_privilege($1, 'public.future_table', 'select')", [role])).toBe(false);
+        expect(await scalar("select has_sequence_privilege($1, 'public.future_table_id_seq', 'usage')", [role])).toBe(false);
+      }
+      expect(await scalar("select has_table_privilege('service_role', 'public.future_table', 'select')")).toBe(true);
+    } finally {
+      await db.exec('drop table future_table');
+    }
   });
 
   it('реальный SET ROLE: anon/authenticated получают отказ, service_role работает (bypassrls)', async () => {
