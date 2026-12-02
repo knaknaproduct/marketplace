@@ -1,24 +1,24 @@
 // Сид своих продуктов владельца: черновики через POST /api/admin/products + обложка через /api/author/images.
 // Запуск:  SEED_INIT_DATA='<initData админа>' npx tsx scripts/seed-own-products.ts --api https://<worker>.workers.dev
 // Проверка без сети:  npx tsx scripts/seed-own-products.ts --dry-run
+// Другая папка продуктов:  --dir '<путь>'
 // Папка продуктов только читается (обложка из PDF рендерится во временную папку ОС). fileIds пустые → черновик;
 // file_id добавляются в админке приложения, там же «Опубликовать».
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { findProducts } from './find-products';
 import { parseDescription } from './parse-description';
 
 const MAX_IMAGE = 2 * 1024 * 1024;
-const DESC_FILE = 'Описание — 12 блоков.md';
-const MOCKUP = 'Макап обложки.png';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 const dryRun = process.argv.includes('--dry-run');
-const dir = arg('--dir') ?? join(homedir(), 'Desktop', 'Обучение ИИ мини продукты');
+const dir = arg('--dir') ?? join(homedir(), 'Desktop', 'Мини продукты', 'Мини-продукты');
 const api = (arg('--api') ?? '').replace(/\/+$/, '');
 const initData = process.env.SEED_INIT_DATA ?? '';
 
@@ -58,22 +58,17 @@ async function call(method: string, path: string, body?: BodyInit, contentType?:
 }
 
 /** Обложка: «Макап обложки.png» или первая страница PDF (sips из macOS) → png/jpeg ≤ 2 МБ. Нет картинки → null. */
-function prepareCover(folder: string, files: string[], tmp: string): { bytes: Buffer; type: string } | null {
-  let src: string | null = null;
-  if (files.includes(MOCKUP)) src = join(folder, MOCKUP);
-  else {
-    const pdf = files.find((f) => f.toLowerCase().endsWith('.pdf'));
-    if (pdf) {
-      const out = join(tmp, `${Math.random().toString(16).slice(2)}.png`);
-      try {
-        execFileSync('sips', ['-s', 'format', 'png', join(folder, pdf), '--out', out], { stdio: 'ignore' });
-        src = out;
-      } catch {
-        return null;
-      }
+function prepareCover(source: string | null, tmp: string): { bytes: Buffer; type: string } | null {
+  if (!source) return null;
+  let src = source;
+  if (source.toLowerCase().endsWith('.pdf')) {
+    src = join(tmp, `${Math.random().toString(16).slice(2)}.png`);
+    try {
+      execFileSync('sips', ['-s', 'format', 'png', source, '--out', src], { stdio: 'ignore' });
+    } catch {
+      return null;
     }
   }
-  if (!src) return null;
   let file = src;
   if (statSync(file).size > MAX_IMAGE) {
     const small = join(tmp, `${Math.random().toString(16).slice(2)}.jpg`);
@@ -90,24 +85,20 @@ function prepareCover(folder: string, files: string[], tmp: string): { bytes: Bu
 }
 
 async function main(): Promise<void> {
-  const folders = readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && d.name.startsWith('Продукт — '))
-    .map((d) => d.name)
-    .sort();
+  const products = findProducts(dir);
+  if (!products.length) fail(`в папке нет продуктов: ${dir}`);
   const existing = dryRun ? new Set<string>() : new Set(((await call('GET', '/api/admin/products')) as { title: string }[]).map((p) => p.title));
   const tmp = mkdtempSync(join(tmpdir(), 'seed-cover-'));
   let created = 0;
   let skipped = 0;
   try {
-    for (const name of folders) {
-      const folder = join(dir, name);
-      const files = readdirSync(folder);
-      if (!files.includes(DESC_FILE)) {
-        console.log(`— ${name}: пропуск, нет «${DESC_FILE}» (только заготовка) — продукт не готов`);
+    for (const { name, descPath, coverSource } of products) {
+      if (!descPath) {
+        console.log(`— ${name}: пропуск, нет «Описание — 12 блоков.md» — продукт не готов`);
         skipped++;
         continue;
       }
-      const p = parseDescription(readFileSync(join(folder, DESC_FILE), 'utf8'));
+      const p = parseDescription(readFileSync(descPath, 'utf8'));
       if (!p.title || !p.summary || p.price === null) {
         console.log(`— ${name}: пропуск, не разобрано (${p.warnings.join('; ')})`);
         skipped++;
@@ -119,7 +110,7 @@ async function main(): Promise<void> {
         skipped++;
         continue;
       }
-      const cover = prepareCover(folder, files, tmp);
+      const cover = prepareCover(coverSource, tmp);
       if (dryRun) {
         console.log(`✓ ${p.title} — ${p.price} ₽; summary ${p.summary.length} симв., description ${p.description.length} симв.; обложка: ${cover ? `${cover.type}, ${cover.bytes.byteLength} Б` : 'нет'}`);
         continue;
@@ -127,7 +118,7 @@ async function main(): Promise<void> {
       let coverUrl: string | null = null;
       if (cover) {
         try {
-          coverUrl = ((await call('POST', '/api/author/images?type=cover', new Uint8Array(cover.bytes), cover.type)) as { url: string }).url;
+          coverUrl = ((await call('POST', '/api/author/images?type=cover&for=admin', new Uint8Array(cover.bytes), cover.type)) as { url: string }).url;
         } catch (e) {
           console.log(`  ! ${p.title}: обложка не загрузилась (${(e as Error).message}) — создаём без неё`);
         }
@@ -145,7 +136,7 @@ async function main(): Promise<void> {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  if (dryRun) console.log(`Проверка без сети завершена: подходят ${folders.length - skipped}, пропущено ${skipped}.`);
+  if (dryRun) console.log(`Проверка без сети завершена: подходят ${products.length - skipped}, пропущено ${skipped}.`);
   else console.log(`Готово: создано ${created}, пропущено ${skipped}.${created ? ' Дальше: в админке добавьте file_id и нажмите «Опубликовать».' : ''}`);
 }
 
