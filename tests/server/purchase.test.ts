@@ -13,7 +13,7 @@ function setup() {
   const bot = new FakeBot();
   const deps: Deps = {
     repo, bot, botToken: TOKEN, now: () => NOW, adminIds: [ADMIN],
-    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's',
+    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', salesOpen: true,
   };
   const handle = makeHandler(deps);
   const call = async (method: string, path: string, userId = BUYER) =>

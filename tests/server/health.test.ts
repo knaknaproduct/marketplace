@@ -11,6 +11,9 @@ const deps = {
   prodamus: { shopUrl: '', secret: '' },
   appLink: 'https://t.me/b/a',
   botWebhookSecret: 's',
+  siteUrl: null,
+  linkSecret: 'ls',
+  salesOpen: true,
 };
 const handle = makeHandler(deps);
 

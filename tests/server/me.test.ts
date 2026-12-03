@@ -17,6 +17,9 @@ function setup(adminIds: number[] = []) {
     prodamus: { shopUrl: '', secret: '' },
     appLink: 'https://t.me/b/a',
     botWebhookSecret: 's',
+    siteUrl: null,
+    linkSecret: 'ls',
+    salesOpen: true,
   });
   const me = async (id: number, extra: Record<string, string> = {}, init?: string) =>
     handle(

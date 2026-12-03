@@ -41,6 +41,9 @@ export function devApi(): Plugin {
     prodamus: { shopUrl: 'http://localhost/prodamus', secret: 'dev-secret' },
     appLink: 'https://t.me/dev_bot/app',
     botWebhookSecret: 'dev-webhook-secret',
+    siteUrl: null,
+    linkSecret: 'dev',
+    salesOpen: true,
   });
   return {
     name: 'dev-api',

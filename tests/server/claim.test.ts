@@ -1,0 +1,203 @@
+import { claimCode } from '../../server/links';
+import { signProdamus } from '../../server/prodamus';
+import { claim } from '../../server/claim';
+import type { Payment } from '../../shared/types';
+import { FakeBot } from '../helpers';
+import { id, NOW, prod } from './engagement-setup';
+import { marketSetup } from './market-setup';
+
+const PROD = id(1);
+const PAY = id(100);
+const WAIT = 'Ждём подтверждения оплаты. Файлы придут сюда, обычно это занимает пару минут.';
+const TAKEN = 'Эта покупка уже привязана к другому аккаунту Telegram. Напишите в поддержку, мы поможем.';
+const BAD = 'Ссылка не подошла. Откройте её ещё раз из письма о покупке.';
+const DUP = 'Этот товар у вас уже есть. Мы видим вторую оплату и свяжемся с вами.';
+
+const payment = (over: Partial<Payment> = {}): Payment => ({
+  id: PAY, userId: null, kind: 'purchase', refId: PROD, amount: 500, status: 'pending', prodamusId: null, paidAt: null, deliveredAt: null, ...over,
+});
+
+class ThrowingBot extends FakeBot {
+  failTexts: string[] = [];
+  async sendMessage(chatId: number, text: string, button?: Parameters<FakeBot['sendMessage']>[2]) {
+    if (this.failTexts.includes(text)) throw new Error('telegram down');
+    return super.sendMessage(chatId, text, button);
+  }
+}
+
+async function env(opts: { payments?: Payment[]; bot?: FakeBot; linkSecret?: string } = {}) {
+  const s = marketSetup({ bot: opts.bot });
+  if (opts.linkSecret !== undefined) s.deps.linkSecret = opts.linkSecret;
+  s.repo.seed({ products: [prod({ id: PROD, title: 'Гайд' })], payments: opts.payments ?? [payment()] });
+  const code = await claimCode('ls', PAY);
+  const start = (userId: number, c: string | null = code) =>
+    s.handle(new Request('http://x/api/bot/webhook', {
+      method: 'POST',
+      headers: { 'x-telegram-bot-api-secret-token': 's' },
+      body: JSON.stringify({
+        update_id: 1,
+        message: { message_id: 1, chat: { id: userId }, from: { id: userId, first_name: 'U' + userId }, text: c === null ? '/start' : `/start ${c}` },
+      }),
+    }));
+  let order = 1000;
+  const pay = (payId = PAY) => {
+    const fields = { order_num: payId, order_id: String(order++), sum: '500.00', payment_status: 'success' };
+    return signProdamus(fields, 'k').then((sign) =>
+      s.handle(new Request('http://x/api/pay/webhook', {
+        method: 'POST',
+        headers: { Sign: sign, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(fields).toString(),
+      })));
+  };
+  const files = () => s.bot.calls.flatMap((c) => (c.kind === 'files' ? [c] : []));
+  const texts = (userId: number) => s.bot.calls.flatMap((c) => (c.kind === 'message' && c.chatId === userId ? [c.text] : []));
+  return { ...s, code, start, pay, files, texts };
+}
+
+beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {}));
+afterEach(() => vi.restoreAllMocks());
+
+test('оплата → /start: файлы один раз', async () => {
+  const e = await env();
+  await e.pay(); await e.start(7);
+  expect(e.files().map((f) => f.chatId)).toEqual([7]);
+  expect(e.files()[0].fileIds).toEqual(['f1']);
+  expect((await e.repo.getPayment(PAY))?.deliveredAt).toBe(NOW);
+});
+
+test('/start → оплата: «Ждём подтверждения», потом файлы один раз', async () => {
+  const e = await env();
+  await e.start(7);
+  expect(e.texts(7)).toEqual([WAIT]);
+  expect(e.files()).toHaveLength(0);
+  await e.pay();
+  expect(e.files().map((f) => f.chatId)).toEqual([7]);
+});
+
+test('оплата и /start одновременно, при любом наложении шагов: файлы один раз', async () => {
+  const ticks = async (n: number) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
+  for (let d = -30; d <= 30; d++) {
+    const e = await env();
+    await Promise.all([
+      ticks(Math.max(0, d)).then(() => e.pay()),
+      ticks(Math.max(0, -d)).then(() => e.start(7)),
+    ]);
+    expect(e.files().map((f) => f.chatId), `сдвиг ${d}`).toEqual([7]);
+  }
+});
+
+test('повтор своим — файлы ещё раз, чужим — отказ', async () => {
+  const e = await env();
+  await e.pay(); await e.start(7); await e.start(7); await e.start(8);
+  expect(e.files().map((f) => f.chatId)).toEqual([7, 7]);
+  expect(e.texts(8)).toEqual([TAKEN]);
+  expect((await e.repo.getPayment(PAY))?.userId).toBe(7);
+});
+
+test('повтор своим до оплаты — снова «Ждём подтверждения»', async () => {
+  const e = await env();
+  await e.start(7); await e.start(7);
+  expect(e.texts(7)).toEqual([WAIT, WAIT]);
+  expect(e.files()).toHaveLength(0);
+});
+
+test('поддельный код: платёж не тронут', async () => {
+  const e = await env();
+  await e.pay(); await e.start(7, e.code.slice(0, -1) + (e.code.endsWith('A') ? 'B' : 'A'));
+  expect((await e.repo.getPayment(PAY))?.userId).toBeNull();
+  expect(e.texts(7)).toEqual([BAD]);
+  expect(e.files()).toHaveLength(0);
+});
+
+test('верная подпись, но платежа нет → тот же отказ', async () => {
+  const e = await env({ payments: [] });
+  expect((await e.start(7)).status).toBe(200);
+  expect(e.texts(7)).toEqual([BAD]);
+});
+
+test('платёж не покупка → отказ, не привязан', async () => {
+  const e = await env({ payments: [payment({ kind: 'subscription', refId: '7' })] });
+  await e.start(7);
+  expect(e.texts(7)).toEqual([BAD]);
+  expect((await e.repo.getPayment(PAY))?.userId).toBeNull();
+});
+
+test('пустой LINK_SECRET: c_-ссылка → отказ и ошибка в лог, 200', async () => {
+  const e = await env({ linkSecret: '' });
+  expect((await e.start(7)).status).toBe(200);
+  expect(e.texts(7)).toEqual([BAD]);
+  expect(console.error).toHaveBeenCalled();
+  expect((await e.repo.getPayment(PAY))?.userId).toBeNull();
+});
+
+test('оплата без пользователя применяется без обращения к боту', async () => {
+  const e = await env();
+  await e.pay();
+  expect((await e.repo.getPayment(PAY))?.status).toBe('paid');
+  expect(e.bot.calls).toEqual([]);
+});
+
+test('c_-ссылка вместо приветствия, прежние невыданные покупки не досылаются', async () => {
+  const OLD = id(101);
+  const e = await env({ payments: [payment(), payment({ id: OLD, userId: 7, refId: id(2), status: 'paid', prodamusId: 'old', paidAt: NOW - 5 })] });
+  e.repo.seed({ products: [prod({ id: id(2), fileIds: ['f2'] })] });
+  await e.pay(); await e.start(7);
+  expect(e.files().map((f) => f.chatId)).toEqual([7]);
+  expect(e.texts(7)).toEqual([]);
+  expect((await e.repo.getPayment(OLD))?.deliveredAt).toBeNull();
+});
+
+test('другие /start не затронуты: без кода и r_… — приветствие', async () => {
+  const e = await env();
+  await e.start(7, null); await e.start(8, 'r_abc');
+  expect(e.texts(7)).toEqual(['Добро пожаловать в каталог мини-продуктов!']);
+  expect(e.texts(8)).toEqual(['Добро пожаловать в каталог мини-продуктов!']);
+});
+
+test('сбой отправки в claim не теряет привязку и выдачу', async () => {
+  const bot = new ThrowingBot();
+  bot.failTexts = [WAIT];
+  const e = await env({ bot });
+  expect((await e.start(7)).status).toBe(200);
+  expect((await e.repo.getPayment(PAY))?.userId).toBe(7);
+  await e.pay();
+  expect(e.files().map((f) => f.chatId)).toEqual([7]);
+});
+
+test('отказ тоже не бросает при сбое отправки', async () => {
+  const bot = new ThrowingBot();
+  bot.failTexts = [BAD];
+  const e = await env({ bot });
+  await expect(claim(e.deps, 7, 'c_bad')).resolves.toBeUndefined();
+  await expect(claim(e.deps, 7, e.code)).resolves.toBeUndefined();
+  bot.failTexts = [WAIT, TAKEN];
+  await expect(claim(e.deps, 8, e.code)).resolves.toBeUndefined();
+});
+
+describe('вторая оплата уже купленного товара', () => {
+  const FIRST = id(102);
+  const owned = () => payment({ id: FIRST, userId: 7, status: 'paid', prodamusId: 'first', paidAt: NOW - 100, deliveredAt: NOW - 90 });
+
+  test('через привязку: человеку сообщение, файлов нет, админу алерт', async () => {
+    const e = await env({ payments: [owned(), payment()] });
+    await e.pay(); await e.start(7);
+    expect(e.texts(7)).toEqual([DUP]);
+    expect(e.files()).toHaveLength(0);
+    expect(e.texts(99)).toHaveLength(1);
+  });
+
+  test('через оплату привязанного платежа: то же сообщение', async () => {
+    const e = await env({ payments: [owned(), payment({ userId: 7 })] });
+    await e.pay();
+    expect(e.texts(7)).toEqual([DUP]);
+    expect(e.files()).toHaveLength(0);
+  });
+
+  test('сбой отправки сообщения не бросает, админ всё равно оповещён', async () => {
+    const bot = new ThrowingBot();
+    bot.failTexts = [DUP];
+    const e = await env({ bot, payments: [owned(), payment({ userId: 7 })] });
+    expect((await e.pay()).status).toBe(200);
+    expect(e.texts(99)).toHaveLength(1);
+  });
+});

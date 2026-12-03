@@ -28,7 +28,7 @@ function setup() {
   const repo = new MemoryRepo(() => NOW);
   const handle = makeHandler({
     repo, bot: new FakeBot(), botToken: TOKEN, now: () => NOW, adminIds: [],
-    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's',
+    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', salesOpen: true,
   });
   const get = async (path: string, userId = 1) =>
     handle(new Request('http://x/api' + path, {

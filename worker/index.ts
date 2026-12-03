@@ -1,6 +1,6 @@
 import type { Fetcher } from '@cloudflare/workers-types';
 import { telegramBot } from '../server/bot';
-import { parseAdminIds, type Deps } from '../server/deps';
+import { parseAdminIds, parseSiteUrl, type Deps } from '../server/deps';
 import { runCron } from '../server/cron';
 import { makeHandler } from '../server/handler';
 import { noDbHandler, pickRepo } from './pick-repo';
@@ -19,6 +19,12 @@ export interface Env {
   ADMIN_IDS: string;
   CRON_SECRET?: string;
   APP_LINK: string;
+  /** Адрес сайта (https://…); пусто — сайта нет. */
+  SITE_URL?: string;
+  /** Секрет подписи ссылок привязки; без него сайт выключен. */
+  LINK_SECRET?: string;
+  /** 1 — продажи на сайте открыты. */
+  SITE_SALES?: string;
 }
 
 let cached: { deps: Deps | null; handler: (req: Request) => Promise<Response> } | undefined;
@@ -32,6 +38,12 @@ function getApp(env: Env) {
       cached = { deps: null, handler: noDbHandler() };
       return cached;
     }
+    const linkSecret = env.LINK_SECRET ?? '';
+    let siteUrl = parseSiteUrl(env.SITE_URL);
+    if (siteUrl && !linkSecret) {
+      console.error('SITE_URL задан, а LINK_SECRET пуст: сайт выключен');
+      siteUrl = null;
+    }
     const deps: Deps = {
       repo: picked.repo,
       repoKind: picked.kind,
@@ -43,6 +55,9 @@ function getApp(env: Env) {
       appLink: env.APP_LINK,
       botWebhookSecret: env.BOT_WEBHOOK_SECRET,
       cronSecret: env.CRON_SECRET,
+      siteUrl,
+      linkSecret,
+      salesOpen: env.SITE_SALES === '1',
     };
     cached = { deps, handler: makeHandler(deps) };
   }

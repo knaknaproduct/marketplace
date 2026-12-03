@@ -7,13 +7,13 @@ import { TOKEN, NOW } from './engagement-setup';
 export const ADMIN = 99;
 export const APP = 'https://t.me/b/a';
 
-export function marketSetup(opts: { cronSecret?: string; now?: () => number; bot?: FakeBot } = {}) {
+export function marketSetup(opts: { cronSecret?: string; now?: () => number; bot?: FakeBot; siteUrl?: string | null; salesOpen?: boolean } = {}) {
   const now = opts.now ?? (() => NOW);
   const repo = new MemoryRepo(now);
   const bot = opts.bot ?? new FakeBot();
   const deps: Deps = {
     repo, bot, botToken: TOKEN, now, adminIds: [ADMIN],
-    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: APP, botWebhookSecret: 's',
+    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: APP, botWebhookSecret: 's', siteUrl: opts.siteUrl ?? null, linkSecret: 'ls', salesOpen: opts.salesOpen ?? true,
     cronSecret: opts.cronSecret,
   };
   const handle = makeHandler(deps);

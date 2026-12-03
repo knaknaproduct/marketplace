@@ -20,6 +20,11 @@ export const handlers: Record<Payment['kind'], PaymentHandler> = {
     const dup = (await deps.repo.listPurchases(p.userId)).find((x) => x.refId === p.refId && x.id !== p.id);
     if (dup) {
       await alertAdmins(deps, `Повторная оплата товара ${p.refId}, нужен возврат: платёж ${p.id} (уже оплачен ${dup.id}), пользователь ${p.userId}`);
+      try {
+        await deps.bot.sendMessage(p.userId, 'Этот товар у вас уже есть. Мы видим вторую оплату и свяжемся с вами.');
+      } catch (e) {
+        console.error(`purchase: покупатель ${p.userId} не уведомлён о второй оплате`, e);
+      }
       return;
     }
     await deliverAndAlert(deps, p);
@@ -58,14 +63,18 @@ export async function applyPaid(
   if (!paid) return (await deps.repo.getPayment(paymentId)) ? 'duplicate' : 'unknown';
   // Оплата на сайте без пользователя: обработчики ждут привязки (её делает отдельный шаг), здесь только учёт.
   if (paid.userId === null) return 'applied';
+  await runHandler(deps, { ...paid, userId: paid.userId });
+  return 'applied';
+}
+
+/** Обработчик вида платежа; сбой не бросает: платёж уже paid, повтор вебхука даст 'duplicate' — без алерта сбой никто не увидит. */
+export async function runHandler(deps: Deps, p: BoundPayment): Promise<void> {
   try {
-    await handlers[paid.kind](deps, { ...paid, userId: paid.userId });
+    await handlers[p.kind](deps, p);
   } catch (e) {
-    // Платёж уже paid, повтор вебхука даст 'duplicate' — без алерта сбой никто не увидит.
     await alertAdmins(
       deps,
-      `Оплачено, обработка не удалась: ${paid.kind}, платёж ${paid.id}, пользователь ${paid.userId}: ${e instanceof Error ? e.message : String(e)}`,
+      `Оплачено, обработка не удалась: ${p.kind}, платёж ${p.id}, пользователь ${p.userId}: ${e instanceof Error ? e.message : String(e)}`,
     );
   }
-  return 'applied';
 }

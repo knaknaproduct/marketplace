@@ -24,7 +24,7 @@ export function setup(adminIds: number[] = []) {
   const bot = new FakeBot();
   const handle = makeHandler({
     repo, bot, botToken: TOKEN, now: () => NOW, adminIds,
-    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's',
+    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', salesOpen: true,
   });
   const call = async (method: string, path: string, userId = 1, body?: unknown) =>
     handle(new Request('http://x/api' + path, {

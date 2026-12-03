@@ -1,3 +1,4 @@
+import { claim } from '../claim';
 import type { Deps } from '../deps';
 import { deliverAndAlert } from '../delivery';
 import { bad, HttpError, json, UUID } from '../http';
@@ -97,6 +98,11 @@ async function handleMessage(deps: Deps, m: TgMessage): Promise<void> {
     const payload = start[1];
     await deps.repo.ensureUser({ id: from.id, name: from.first_name ?? '', username: from.username ?? null, source: sourceOf(payload) });
     await deps.repo.setBotBlocked(from.id, false);
+    // Ссылка привязки покупки: вместо приветствия. Досылка прежних покупок не запускается: файлы ушли бы дважды.
+    if (payload?.startsWith('c_')) {
+      await claim(deps, from.id, payload);
+      return;
+    }
     const startapp = payload && /^[A-Za-z0-9_-]{1,64}$/.test(payload) ? `?startapp=${payload}` : '';
     try {
       await deps.bot.sendMessage(from.id, 'Добро пожаловать в каталог мини-продуктов!', {
