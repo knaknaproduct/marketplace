@@ -11,7 +11,9 @@ const PAY = id(100);
 const WAIT = 'Ждём подтверждения оплаты. Файлы придут сюда, обычно это занимает пару минут.';
 const TAKEN = 'Эта покупка уже привязана к другому аккаунту Telegram. Напишите в поддержку, мы поможем.';
 const BAD = 'Ссылка не подошла. Откройте её ещё раз из письма о покупке.';
-const DUP = 'Этот товар у вас уже есть. Мы видим вторую оплату и свяжемся с вами.';
+const DUP = 'Этот товар оплачен дважды. Мы видим вторую оплату и свяжемся с вами.';
+const FAIL = 'Оплата прошла, но файлы отправить не получилось. Мы уже знаем об этом и пришлём их вам.';
+const CHECK = 'Не получилось проверить покупку. Откройте ссылку ещё раз через минуту.';
 
 const payment = (over: Partial<Payment> = {}): Payment => ({
   id: PAY, userId: null, kind: 'purchase', refId: PROD, amount: 500, status: 'pending', prodamusId: null, paidAt: null, deliveredAt: null, ...over,
@@ -149,9 +151,10 @@ test('c_-ссылка вместо приветствия, прежние нев
 
 test('другие /start не затронуты: без кода и r_… — приветствие', async () => {
   const e = await env();
-  await e.start(7, null); await e.start(8, 'r_abc');
+  await e.start(7, null); await e.start(8, 'r_abc'); await e.start(9, 'p_' + PROD);
   expect(e.texts(7)).toEqual(['Добро пожаловать в каталог мини-продуктов!']);
   expect(e.texts(8)).toEqual(['Добро пожаловать в каталог мини-продуктов!']);
+  expect(e.texts(9)).toEqual(['Добро пожаловать в каталог мини-продуктов!']);
 });
 
 test('сбой отправки в claim не теряет привязку и выдачу', async () => {
@@ -193,11 +196,77 @@ describe('вторая оплата уже купленного товара', (
     expect(e.files()).toHaveLength(0);
   });
 
+  const undelivered = () => owned(); // платёж первый, привязан, но файлы не ушли
+  const first = (e: Awaited<ReturnType<typeof env>>) => e.repo.getPayment(FIRST);
+
+  test('первая покупка не выдана: через /start c_ — файлы по первой, сообщение, алерт', async () => {
+    const e = await env({ payments: [{ ...undelivered(), deliveredAt: null }, payment()] });
+    await e.pay(); await e.start(7);
+    expect(e.files().map((f) => f.chatId)).toEqual([7]);
+    expect((await first(e))?.deliveredAt).toBe(NOW);
+    expect(e.texts(7)).toEqual([DUP]);
+    expect(e.texts(99)).toHaveLength(1);
+  });
+
+  test('первая покупка не выдана: через вебхук привязанного платежа — то же', async () => {
+    const e = await env({ payments: [{ ...undelivered(), deliveredAt: null }, payment({ userId: 7 })] });
+    await e.pay();
+    expect(e.files().map((f) => f.chatId)).toEqual([7]);
+    expect(e.texts(7)).toEqual([DUP]);
+  });
+
+  test('заблокированный бот при невыданной первой: сообщение всё равно пытаются отправить, не бросает', async () => {
+    const bot = new FakeBot();
+    bot.result = 'blocked';
+    const e = await env({ bot, payments: [{ ...undelivered(), deliveredAt: null }, payment({ userId: 7 })] });
+    expect((await e.pay()).status).toBe(200);
+    expect(e.texts(7)).toEqual([DUP]);
+    expect((await first(e))?.deliveredAt).toBeNull();
+  });
+
   test('сбой отправки сообщения не бросает, админ всё равно оповещён', async () => {
     const bot = new ThrowingBot();
     bot.failTexts = [DUP];
     const e = await env({ bot, payments: [owned(), payment({ userId: 7 })] });
     expect((await e.pay()).status).toBe(200);
     expect(e.texts(99)).toHaveLength(1);
+  });
+});
+
+describe('ответы покупателю при сбоях', () => {
+  test('getPayment бросает → просьба повторить', async () => {
+    const e = await env();
+    vi.spyOn(e.repo, 'getPayment').mockRejectedValue(new Error('db'));
+    await e.start(7);
+    expect(e.texts(7)).toEqual([CHECK]);
+  });
+
+  test('claimPayment бросает → просьба повторить, привязки нет', async () => {
+    const e = await env();
+    vi.spyOn(e.repo, 'claimPayment').mockRejectedValue(new Error('db'));
+    await e.pay(); await e.start(7);
+    expect(e.texts(7)).toEqual([CHECK]);
+    expect((await e.repo.getPayment(PAY))?.userId).toBeNull();
+  });
+
+  test('товар без файлов: первая привязка и повтор — сообщение о сбое, админам алерт', async () => {
+    const e = await env();
+    e.repo.seed({ products: [prod({ id: PROD, fileIds: [] })] });
+    await e.pay(); await e.start(7); await e.start(7);
+    expect(e.texts(7)).toEqual([FAIL, FAIL]);
+    expect(e.texts(99).length).toBeGreaterThan(0);
+  });
+
+  test('выдача упала: сообщение о сбое', async () => {
+    const e = await env();
+    vi.spyOn(e.bot, 'sendFiles').mockRejectedValue(new Error('tg'));
+    await e.pay(); await e.start(7);
+    expect(e.texts(7)).toEqual([FAIL]);
+  });
+
+  test('файлы ушли — сообщения о сбое нет', async () => {
+    const e = await env();
+    await e.pay(); await e.start(7); await e.start(7);
+    expect(e.texts(7)).toEqual([]);
   });
 });

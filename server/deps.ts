@@ -48,5 +48,5 @@ export function parseSiteUrl(raw: string | undefined): string | null {
     console.error('SITE_URL должен быть http(s), сайт выключен');
     return null;
   }
-  return v.replace(/\/+$/, '');
+  return (u.origin + u.pathname).replace(/\/+$/, '');
 }

@@ -20,8 +20,11 @@ export const handlers: Record<Payment['kind'], PaymentHandler> = {
     const dup = (await deps.repo.listPurchases(p.userId)).find((x) => x.refId === p.refId && x.id !== p.id);
     if (dup) {
       await alertAdmins(deps, `Повторная оплата товара ${p.refId}, нужен возврат: платёж ${p.id} (уже оплачен ${dup.id}), пользователь ${p.userId}`);
+      // Первая оплата могла остаться без выдачи (бот был закрыт): выдаём по ней, иначе человек не получит файлов.
+      if (dup.deliveredAt === null) await deliverAndAlert(deps, dup);
       try {
-        await deps.bot.sendMessage(p.userId, 'Этот товар у вас уже есть. Мы видим вторую оплату и свяжемся с вами.');
+        const r = await deps.bot.sendMessage(p.userId, 'Этот товар оплачен дважды. Мы видим вторую оплату и свяжемся с вами.');
+        if (r === 'blocked') console.error(`purchase: покупатель ${p.userId} заблокировал бота, о второй оплате не уведомлён`);
       } catch (e) {
         console.error(`purchase: покупатель ${p.userId} не уведомлён о второй оплате`, e);
       }
