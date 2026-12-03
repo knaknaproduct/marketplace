@@ -6,7 +6,7 @@ import { createPayment } from '../../server/routes/billing';
 import { signProdamus } from '../../server/prodamus';
 import type { Deps } from '../../server/deps';
 import type { Payment } from '../../shared/types';
-import { FakeBot } from '../helpers';
+import { FakeBot, FakeMailer } from '../helpers';
 
 const SECRET = fixture.secret;
 const NOW = 1_700_000_000;
@@ -23,7 +23,7 @@ function setup(payments: Payment[] = [pending()]) {
   const deps: Deps = {
     repo, bot: new FakeBot(), botToken: 't', now: () => NOW, adminIds: [],
     prodamus: { shopUrl: 'https://shop.payform.ru/', secret: SECRET },
-    appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', salesOpen: true,
+    appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true,
   };
   return { repo, deps, handle: makeHandler(deps) };
 }

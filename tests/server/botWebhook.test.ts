@@ -2,7 +2,7 @@ import { makeHandler } from '../../server/handler';
 import { MemoryRepo } from '../../server/repo.memory';
 import type { Deps } from '../../server/deps';
 import type { Payment } from '../../shared/types';
-import { FakeBot } from '../helpers';
+import { FakeBot, FakeMailer } from '../helpers';
 import { id, NOW, prod } from './engagement-setup';
 
 const SECRET = 'whsec';
@@ -12,7 +12,7 @@ function setup(secret = SECRET) {
   const bot = new FakeBot();
   const deps: Deps = {
     repo, bot, botToken: 't', now: () => NOW, adminIds: [99],
-    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: secret, siteUrl: null, linkSecret: 'ls', salesOpen: true,
+    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: secret, siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true,
   };
   const handle = makeHandler(deps);
   const send = (update: unknown, headerSecret: string | null = SECRET) =>

@@ -4,7 +4,7 @@ import { applyPaid } from '../../server/payments';
 import { freeFrom } from '../../server/promotions';
 import type { Deps } from '../../server/deps';
 import type { Promotion } from '../../shared/types';
-import { FakeBot, signInitData } from '../helpers';
+import { FakeBot, FakeMailer, signInitData } from '../helpers';
 import { author, DAY, id, NOW, prod, TOKEN } from './engagement-setup';
 
 const U = 7;
@@ -19,7 +19,7 @@ function setup() {
   const state = { now: NOW };
   const deps: Deps = {
     repo, bot, botToken: TOKEN, now: () => state.now, adminIds: [ADMIN],
-    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', salesOpen: true,
+    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true,
   };
   const handle = makeHandler(deps);
   const call = async (method: string, path: string, userId = U, body?: unknown) =>

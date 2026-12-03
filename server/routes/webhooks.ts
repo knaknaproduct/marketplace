@@ -1,10 +1,13 @@
 import { claim } from '../claim';
 import type { Deps } from '../deps';
-import { deliverAndAlert } from '../delivery';
+import { alertAdmins, deliverAndAlert } from '../delivery';
 import { bad, HttpError, json, UUID } from '../http';
+import { purchaseLetter } from '../letters';
+import { emailHash } from '../links';
 import { applyPaid } from '../payments';
 import { parseBracketForm, verifyProdamus } from '../prodamus';
 import { sourceOf } from './me';
+import type { Payment } from '../../shared/types';
 
 const ok = () => new Response('success', { status: 200, headers: { 'content-type': 'text/plain' } });
 
@@ -19,12 +22,27 @@ const s = (v: unknown) => (typeof v === 'string' ? v : '');
 const maskEmail = (e: string) => (e ? e.replace(/^(.).*(@.*)$/, '$1***$2') : '');
 const maskPhone = (p: string) => (p.length > 4 ? '***' + p.slice(-4) : p ? '***' : '');
 
-/** Деньги получены, но не применены: всё, что нужно для ручного разбора/возврата. */
-function lost(reason: string, f: Record<string, unknown>, extra = ''): void {
-  console.error(
+/** Деньги получены, но не применены: всё, что нужно для ручного разбора/возврата. Админам и в лог (alertAdmins пишет в лог сам). */
+async function lost(deps: Deps, reason: string, f: Record<string, unknown>, extra = ''): Promise<void> {
+  await alertAdmins(
+    deps,
     `prodamus webhook: ${reason}${extra ? ' ' + extra : ''}; order_id=${s(f.order_id)} order_num=${JSON.stringify(s(f.order_num))} ` +
       `sum=${s(f.sum)} currency=${s(f.currency)} email=${maskEmail(s(f.customer_email))} phone=${maskPhone(s(f.customer_phone))}`,
   );
+}
+
+/** Похоже на адрес: одна «@», обе стороны непусты, без пробелов и переводов строк. Настоящая проверка — у почтового сервиса. */
+const looksLikeEmail = (e: string) => /^[^@\s]+@[^@\s]+$/.test(e);
+
+/** Письмо с доступом после оплаты. Никогда не бросает: оплата уже учтена, сбой письма — только алерт админам (без адреса). */
+async function sendAccessLetter(deps: Deps, payment: Payment, email: string): Promise<void> {
+  try {
+    const title = (await deps.repo.getProduct(payment.refId))?.title ?? 'Мини-продукт';
+    const letter = await purchaseLetter(deps, payment, title);
+    await deps.mailer.send(email, letter.subject, letter.text);
+  } catch (e) {
+    await alertAdmins(deps, `Оплачено, письмо с доступом не отправлено: платёж ${payment.id}: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 const truthy = (v: unknown) => typeof v === 'string' && v !== '' && v !== '0';
@@ -41,7 +59,7 @@ export async function payWebhook(req: Request, deps: Deps): Promise<Response> {
   if (fields.payment_status !== 'success') return ok();
   // Пользовательский демо-режим формы подписан боевым ключом — без этой проверки он даёт платный контент даром.
   if (truthy(fields.demo_mode) && !deps.prodamus.allowDemo) {
-    lost('demo_mode payment ignored', fields);
+    await lost(deps, 'demo_mode payment ignored', fields);
     return ok();
   }
   const orderNum = s(fields.order_num);
@@ -49,26 +67,37 @@ export async function payWebhook(req: Request, deps: Deps): Promise<Response> {
   const payment = UUID.test(orderNum) ? await deps.repo.getPayment(orderNum) : null;
   // Скидки на стороне payform (промокоды, партнёрка) тоже попадут сюда: сумма меньше платежа — вручную.
   if (payment && !sumMatches(fields.sum, fields.currency, payment.amount)) {
-    lost('sum mismatch, not applied', fields, `payment=${payment.id} expected=${payment.amount}`);
+    await lost(deps, 'sum mismatch, not applied', fields, `payment=${payment.id} expected=${payment.amount}`);
     return ok();
   }
   if (!prodamusId) {
-    lost('no order_id, not applied', fields);
+    await lost(deps, 'no order_id, not applied', fields);
     return ok();
   }
+  const email = s(fields.customer_email).trim();
+  const mailable = deps.linkSecret !== '' && looksLikeEmail(email);
+  let hash: string | null = null;
+  if (mailable) {
+    try {
+      hash = await emailHash(deps.linkSecret, email);
+    } catch (e) {
+      console.error('prodamus webhook: отпечаток почты не посчитан', e instanceof Error ? e.message : e); // оплату не останавливаем
+    }
+  }
   try {
-    const r = await applyPaid(deps, orderNum, prodamusId, deps.now());
-    if (r === 'unknown') lost('unknown order_num', fields);
+    const r = await applyPaid(deps, orderNum, prodamusId, deps.now(), hash);
+    if (r === 'applied' && mailable && payment?.kind === 'purchase') await sendAccessLetter(deps, payment, email);
+    if (r === 'unknown') await lost(deps, 'unknown order_num', fields);
     if (r === 'duplicate') {
       const cur = await deps.repo.getPayment(orderNum);
       // Тот же заказ оплачен повторно в другом заказе Prodamus (ссылку открыли дважды): деньги взяты дважды.
       if (cur && cur.prodamusId !== prodamusId) {
-        lost('DOUBLE PAYMENT, refund needed', fields, `payment=${cur.id} recorded_prodamus_id=${cur.prodamusId}`);
+        await lost(deps, 'DOUBLE PAYMENT, refund needed', fields, `payment=${cur.id} recorded_prodamus_id=${cur.prodamusId}`);
       }
     }
   } catch (e) {
     if ((e as { code?: string }).code !== '23505') throw e;
-    lost('prodamus_id already used by another payment', fields);
+    await lost(deps, 'prodamus_id already used by another payment', fields);
   }
   return ok();
 }

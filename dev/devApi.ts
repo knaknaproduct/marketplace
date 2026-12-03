@@ -5,6 +5,7 @@ import { createHmac } from 'node:crypto';
 import type { Plugin } from 'vite';
 import type { Bot } from '../server/bot';
 import { makeHandler } from '../server/handler';
+import { logMailer } from '../server/mailer';
 import { MemoryRepo } from '../server/repo.memory';
 
 const DEV_TOKEN = 'dev:local-only-token';
@@ -44,6 +45,7 @@ export function devApi(): Plugin {
     siteUrl: null,
     linkSecret: 'dev',
     salesOpen: true,
+    mailer: logMailer(),
   });
   return {
     name: 'dev-api',

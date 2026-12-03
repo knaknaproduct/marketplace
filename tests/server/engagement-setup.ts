@@ -1,7 +1,7 @@
 import { makeHandler } from '../../server/handler';
 import { MemoryRepo } from '../../server/repo.memory';
 import type { ProductRow } from '../../server/repo';
-import { FakeBot, signInitData } from '../helpers';
+import { FakeBot, FakeMailer, signInitData } from '../helpers';
 
 export const TOKEN = '123:abc';
 export const NOW = 1_700_000_000;
@@ -24,7 +24,7 @@ export function setup(adminIds: number[] = []) {
   const bot = new FakeBot();
   const handle = makeHandler({
     repo, bot, botToken: TOKEN, now: () => NOW, adminIds,
-    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', salesOpen: true,
+    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true,
   });
   const call = async (method: string, path: string, userId = 1, body?: unknown) =>
     handle(new Request('http://x/api' + path, {

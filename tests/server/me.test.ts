@@ -1,6 +1,6 @@
 import { makeHandler } from '../../server/handler';
 import { MemoryRepo } from '../../server/repo.memory';
-import { FakeBot, signInitData } from '../helpers';
+import { FakeBot, FakeMailer, signInitData } from '../helpers';
 
 const TOKEN = '123:abc';
 const NOW = 1_700_000_000;
@@ -18,7 +18,7 @@ function setup(adminIds: number[] = []) {
     appLink: 'https://t.me/b/a',
     botWebhookSecret: 's',
     siteUrl: null,
-    linkSecret: 'ls',
+    linkSecret: 'ls', mailer: new FakeMailer(),
     salesOpen: true,
   });
   const me = async (id: number, extra: Record<string, string> = {}, init?: string) =>

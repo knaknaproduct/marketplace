@@ -3,6 +3,7 @@ import { telegramBot } from '../server/bot';
 import { parseAdminIds, parseSiteUrl, type Deps } from '../server/deps';
 import { runCron } from '../server/cron';
 import { makeHandler } from '../server/handler';
+import { httpMailer, noMailer } from '../server/mailer';
 import { noDbHandler, pickRepo } from './pick-repo';
 
 export interface Env {
@@ -25,6 +26,12 @@ export interface Env {
   LINK_SECRET?: string;
   /** 1 — продажи на сайте открыты. */
   SITE_SALES?: string;
+  /** Ключ API Unisender Go; без него (или без MAIL_FROM) письма не уходят, админы получают алерт. */
+  MAIL_API_KEY?: string;
+  /** Адрес отправителя, подтверждённый в Unisender Go. */
+  MAIL_FROM?: string;
+  /** Имя отправителя; по умолчанию «Полка». */
+  MAIL_FROM_NAME?: string;
 }
 
 let cached: { deps: Deps | null; handler: (req: Request) => Promise<Response> } | undefined;
@@ -58,6 +65,9 @@ function getApp(env: Env) {
       siteUrl,
       linkSecret,
       salesOpen: env.SITE_SALES === '1',
+      mailer: env.MAIL_API_KEY && env.MAIL_FROM
+        ? httpMailer({ apiKey: env.MAIL_API_KEY, from: env.MAIL_FROM, fromName: env.MAIL_FROM_NAME || 'Полка' })
+        : noMailer(),
     };
     cached = { deps, handler: makeHandler(deps) };
   }

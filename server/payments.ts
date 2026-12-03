@@ -54,15 +54,17 @@ export const handlers: Record<Payment['kind'], PaymentHandler> = {
 /**
  * pending → paid одним атомарным шагом, затем обработчик вида. Повтор вебхука → 'duplicate', обработчик не зовётся.
  * Упавший обработчик не откатывает оплату (деньги уже учтены): ошибка в лог, результат 'applied'.
+ * emailHash — отпечаток почты покупателя (по нему потом находят его покупки); самой почты не храним.
  */
 export async function applyPaid(
   deps: Deps,
   paymentId: string,
   prodamusId: string,
   now: number,
+  emailHash: string | null = null,
 ): Promise<'applied' | 'duplicate' | 'unknown'> {
   if (!UUID.test(paymentId)) return 'unknown'; // не наш номер заказа; в uuid-колонку такое слать нельзя
-  const paid = await deps.repo.markPaid(paymentId, prodamusId, now);
+  const paid = await deps.repo.markPaid(paymentId, prodamusId, now, emailHash);
   if (!paid) return (await deps.repo.getPayment(paymentId)) ? 'duplicate' : 'unknown';
   // Оплата на сайте без пользователя: обработчики ждут привязки (её делает отдельный шаг), здесь только учёт.
   if (paid.userId === null) return 'applied';

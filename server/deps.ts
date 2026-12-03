@@ -1,4 +1,5 @@
 import type { Bot } from './bot';
+import type { Mailer } from './mailer';
 import type { Repo } from './repo';
 
 export type Deps = {
@@ -21,6 +22,8 @@ export type Deps = {
   linkSecret: string;
   /** Продажи на сайте открыты (env SITE_SALES === '1'). */
   salesOpen: boolean;
+  /** Отправка писем; без настроек — noMailer (сбой уходит админам). */
+  mailer: Mailer;
 };
 
 /** "1, 2" -> [1, 2]; пустые, нечисловые и неположительные/нецелые значения отбрасываются. */

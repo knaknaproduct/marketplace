@@ -1,4 +1,5 @@
 import type { Bot, Button } from '../server/bot';
+import type { Mailer } from '../server/mailer';
 
 /** Подписывает initData так же, как Telegram (Web Crypto). */
 export async function signInitData(
@@ -36,5 +37,15 @@ export class FakeBot implements Bot {
   async sendFiles(chatId: number, fileIds: string[], caption: string) {
     this.calls.push({ kind: 'files', chatId, fileIds, caption });
     return this.result;
+  }
+}
+
+/** Почтовик-рекордер для тестов; fail — следующие отправки бросают исключение (без адреса в тексте). */
+export class FakeMailer implements Mailer {
+  sent: { to: string; subject: string; text: string }[] = [];
+  fail = false;
+  async send(to: string, subject: string, text: string) {
+    if (this.fail) throw new Error('Почта: HTTP 500');
+    this.sent.push({ to, subject, text });
   }
 }

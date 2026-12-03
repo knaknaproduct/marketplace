@@ -2,7 +2,7 @@ import { makeHandler } from '../../server/handler';
 import { MemoryRepo } from '../../server/repo.memory';
 import { applyPaid, handlers } from '../../server/payments';
 import type { Deps } from '../../server/deps';
-import { FakeBot, signInitData } from '../helpers';
+import { FakeBot, FakeMailer, signInitData } from '../helpers';
 import { author, DAY, id, NOW, prod, TOKEN } from './engagement-setup';
 
 const U = 7;
@@ -13,7 +13,7 @@ function setup() {
   const bot = new FakeBot();
   const deps: Deps = {
     repo, bot, botToken: TOKEN, now: () => NOW, adminIds: [ADMIN],
-    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', salesOpen: true,
+    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true,
   };
   const handle = makeHandler(deps);
   const call = async (method: string, path: string, userId = U) =>

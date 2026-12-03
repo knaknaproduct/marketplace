@@ -1,10 +1,9 @@
 import { claimCode } from '../../server/links';
-import { signProdamus } from '../../server/prodamus';
 import { claim } from '../../server/claim';
 import type { Payment } from '../../shared/types';
 import { FakeBot } from '../helpers';
 import { id, NOW, prod } from './engagement-setup';
-import { marketSetup } from './market-setup';
+import { marketSetup, postPaid } from './market-setup';
 
 const PROD = id(1);
 const PAY = id(100);
@@ -41,16 +40,7 @@ async function env(opts: { payments?: Payment[]; bot?: FakeBot; linkSecret?: str
         message: { message_id: 1, chat: { id: userId }, from: { id: userId, first_name: 'U' + userId }, text: c === null ? '/start' : `/start ${c}` },
       }),
     }));
-  let order = 1000;
-  const pay = (payId = PAY) => {
-    const fields = { order_num: payId, order_id: String(order++), sum: '500.00', payment_status: 'success' };
-    return signProdamus(fields, 'k').then((sign) =>
-      s.handle(new Request('http://x/api/pay/webhook', {
-        method: 'POST',
-        headers: { Sign: sign, 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams(fields).toString(),
-      })));
-  };
+  const pay = (payId = PAY) => postPaid(s.handle, payId);
   const files = () => s.bot.calls.flatMap((c) => (c.kind === 'files' ? [c] : []));
   const texts = (userId: number) => s.bot.calls.flatMap((c) => (c.kind === 'message' && c.chatId === userId ? [c.text] : []));
   return { ...s, code, start, pay, files, texts };

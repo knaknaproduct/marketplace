@@ -1,4 +1,4 @@
-import { FakeBot } from '../helpers';
+import { FakeBot, FakeMailer } from '../helpers';
 import { makeHandler } from '../../server/handler';
 import { MemoryRepo } from '../../server/repo.memory';
 
@@ -12,7 +12,7 @@ const deps = {
   appLink: 'https://t.me/b/a',
   botWebhookSecret: 's',
   siteUrl: null,
-  linkSecret: 'ls',
+  linkSecret: 'ls', mailer: new FakeMailer(),
   salesOpen: true,
 };
 const handle = makeHandler(deps);

@@ -1,7 +1,8 @@
 import { makeHandler } from '../../server/handler';
 import { MemoryRepo } from '../../server/repo.memory';
 import type { Deps } from '../../server/deps';
-import { FakeBot, signInitData } from '../helpers';
+import { FakeBot, FakeMailer, signInitData } from '../helpers';
+import { signProdamus } from '../../server/prodamus';
 import { TOKEN, NOW } from './engagement-setup';
 
 export const ADMIN = 99;
@@ -11,9 +12,10 @@ export function marketSetup(opts: { cronSecret?: string; now?: () => number; bot
   const now = opts.now ?? (() => NOW);
   const repo = new MemoryRepo(now);
   const bot = opts.bot ?? new FakeBot();
+  const mailer = new FakeMailer();
   const deps: Deps = {
     repo, bot, botToken: TOKEN, now, adminIds: [ADMIN],
-    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: APP, botWebhookSecret: 's', siteUrl: opts.siteUrl ?? null, linkSecret: 'ls', salesOpen: opts.salesOpen ?? true,
+    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: APP, botWebhookSecret: 's', siteUrl: opts.siteUrl ?? null, linkSecret: 'ls', mailer, salesOpen: opts.salesOpen ?? true,
     cronSecret: opts.cronSecret,
   };
   const handle = makeHandler(deps);
@@ -24,5 +26,17 @@ export function marketSetup(opts: { cronSecret?: string; now?: () => number; bot
       body: body === undefined ? undefined : JSON.stringify(body),
     }));
   const admin = (method: string, path: string, body?: unknown) => call(method, path, ADMIN, body);
-  return { repo, bot, deps, handle, call, admin };
+  return { repo, bot, mailer, deps, handle, call, admin };
+}
+
+let orderSeq = 1000;
+
+/** Подписанное уведомление Prodamus об оплате (секрет 'k' из marketSetup); over перекрывает поля, order_id по умолчанию новый. */
+export async function postPaid(handle: (r: Request) => Promise<Response>, payId: string, over: Record<string, string> = {}): Promise<Response> {
+  const fields = { order_num: payId, order_id: String(orderSeq++), sum: '500.00', payment_status: 'success', ...over };
+  return handle(new Request('http://x/api/pay/webhook', {
+    method: 'POST',
+    headers: { Sign: await signProdamus(fields, 'k'), 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields).toString(),
+  }));
 }
