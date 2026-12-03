@@ -12,7 +12,7 @@ export type Ctx = { user: User; isAdmin: boolean; now: number; startParam?: stri
 
 const enc = new TextEncoder();
 
-async function hmac(key: BufferSource, data: string): Promise<Uint8Array<ArrayBuffer>> {
+export async function hmac(key: BufferSource, data: string): Promise<Uint8Array<ArrayBuffer>> {
   const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(data)));
 }
@@ -22,7 +22,7 @@ function fromHex(h: string): Uint8Array | null {
   return Uint8Array.from(h.match(/../g)!, (b) => parseInt(b, 16));
 }
 
-function equal(a: Uint8Array, b: Uint8Array): boolean {
+export function equal(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   let d = 0;
   for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
