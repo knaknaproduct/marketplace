@@ -66,7 +66,7 @@ export const toCard = (p: ProductRow, topIds: Set<string>, names: Map<number, st
 
 export const topIdsOf = (promos: Promotion[]) => new Set(promos.filter((x) => x.type === 'top').map((x) => x.productId));
 
-const byNewest = (a: ProductRow, b: ProductRow) => b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+export const byNewest = (a: ProductRow, b: ProductRow) => b.createdAt - a.createdAt || a.id.localeCompare(b.id);
 
 /** Порядок «по умолчанию»: топ → товары владельца → остальные; внутри групп — новые сверху. */
 function sortDefault(list: ProductRow[], topIds: Set<string>): ProductRow[] {

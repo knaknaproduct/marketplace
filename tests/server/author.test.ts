@@ -15,7 +15,7 @@ function setup(adminIds: number[] = []) {
   repo.seed({ sections: [{ id: SECTION, title: 'Раздел', emoji: '📘', sort: 1 }] });
   const handle = makeHandler({
     repo, bot: new FakeBot(), botToken: TOKEN, now: () => NOW, adminIds,
-    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true,
+    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true, sellerInfo: '',
   });
   const raw = async (method: string, path: string, userId: number, init: { body?: BodyInit; headers?: Record<string, string>; startParam?: string } = {}) =>
     handle(new Request('http://x/api' + path, {

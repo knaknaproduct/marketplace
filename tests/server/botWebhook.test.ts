@@ -12,7 +12,7 @@ function setup(secret = SECRET) {
   const bot = new FakeBot();
   const deps: Deps = {
     repo, bot, botToken: 't', now: () => NOW, adminIds: [99],
-    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: secret, siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true,
+    prodamus: { shopUrl: '', secret: '' }, appLink: 'https://t.me/b/a', botWebhookSecret: secret, siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true, sellerInfo: '',
   };
   const handle = makeHandler(deps);
   const send = (update: unknown, headerSecret: string | null = SECRET) =>

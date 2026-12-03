@@ -24,6 +24,8 @@ export type Deps = {
   salesOpen: boolean;
   /** Отправка писем; без настроек — noMailer (сбой уходит админам). */
   mailer: Mailer;
+  /** Данные продавца для оферты и политики, простой текст (env SELLER_INFO); '' — ещё не указаны. */
+  sellerInfo: string;
 };
 
 /** "1, 2" -> [1, 2]; пустые, нечисловые и неположительные/нецелые значения отбрасываются. */
@@ -52,4 +54,9 @@ export function parseSiteUrl(raw: string | undefined): string | null {
     return null;
   }
   return (u.origin + u.pathname).replace(/\/+$/, '');
+}
+
+/** Запрос пришёл на домен сайта? Порт входит в сравнение; все остальные хосты отдают приложение. */
+export function isSiteHost(url: URL, siteUrl: string | null): boolean {
+  return siteUrl !== null && url.host === new URL(siteUrl).host;
 }

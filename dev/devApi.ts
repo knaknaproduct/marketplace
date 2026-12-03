@@ -1,14 +1,18 @@
 // Только для `npm run dev`: API в памяти и тестовая подпись initData,
 // чтобы приложение работало в обычном браузере без Supabase и Telegram.
+// Сайт открывается на http://site.localhost:5173, приложение — на остальных адресах.
 // В production-сборку не попадает (apply: 'serve').
 import { createHmac } from 'node:crypto';
 import type { Plugin } from 'vite';
 import type { Bot } from '../server/bot';
+import { isSiteHost, type Deps } from '../server/deps';
 import { makeHandler } from '../server/handler';
 import { logMailer } from '../server/mailer';
 import { MemoryRepo } from '../server/repo.memory';
+import { makeSiteHandler } from '../server/site/handler';
 
 const DEV_TOKEN = 'dev:local-only-token';
+const SITE_URL = 'http://site.localhost:5173';
 
 function devInitData(): string {
   const params: Record<string, string> = {
@@ -33,7 +37,7 @@ export function devApi(): Plugin {
       return 'ok';
     },
   };
-  const handle = makeHandler({
+  const deps: Deps = {
     repo: new MemoryRepo(),
     bot,
     botToken: DEV_TOKEN,
@@ -42,18 +46,24 @@ export function devApi(): Plugin {
     prodamus: { shopUrl: 'http://localhost/prodamus', secret: 'dev-secret' },
     appLink: 'https://t.me/dev_bot/app',
     botWebhookSecret: 'dev-webhook-secret',
-    siteUrl: null,
+    siteUrl: SITE_URL,
     linkSecret: 'dev',
     salesOpen: true,
     mailer: logMailer(),
-  });
+    sellerInfo: '',
+  };
+  const api = makeHandler(deps);
+  const site = makeSiteHandler(deps);
   return {
     name: 'dev-api',
     apply: 'serve',
     config: () => ({ define: { 'import.meta.env.VITE_DEV_INIT_DATA': JSON.stringify(devInitData()) } }),
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        if (!req.url?.startsWith('/api/')) return next();
+        const origin = `http://${req.headers.host ?? 'localhost'}`;
+        const isApi = req.url?.startsWith('/api/');
+        if (!isApi && !(URL.canParse(origin) && isSiteHost(new URL(origin), SITE_URL))) return next();
+        const handle = isApi ? api : site;
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
         const body = chunks.length ? Buffer.concat(chunks) : undefined;

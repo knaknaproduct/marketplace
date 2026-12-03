@@ -15,7 +15,7 @@ export function marketSetup(opts: { cronSecret?: string; now?: () => number; bot
   const mailer = new FakeMailer();
   const deps: Deps = {
     repo, bot, botToken: TOKEN, now, adminIds: [ADMIN],
-    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: APP, botWebhookSecret: 's', siteUrl: opts.siteUrl ?? null, linkSecret: 'ls', mailer, salesOpen: opts.salesOpen ?? true,
+    prodamus: { shopUrl: 'https://shop.payform.ru/', secret: 'k' }, appLink: APP, botWebhookSecret: 's', siteUrl: opts.siteUrl ?? null, linkSecret: 'ls', mailer, salesOpen: opts.salesOpen ?? true, sellerInfo: '',
     cronSecret: opts.cronSecret,
   };
   const handle = makeHandler(deps);

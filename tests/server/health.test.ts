@@ -13,7 +13,7 @@ const deps = {
   botWebhookSecret: 's',
   siteUrl: null,
   linkSecret: 'ls', mailer: new FakeMailer(),
-  salesOpen: true,
+  salesOpen: true, sellerInfo: '',
 };
 const handle = makeHandler(deps);
 

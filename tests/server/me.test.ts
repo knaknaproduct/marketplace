@@ -19,7 +19,7 @@ function setup(adminIds: number[] = []) {
     botWebhookSecret: 's',
     siteUrl: null,
     linkSecret: 'ls', mailer: new FakeMailer(),
-    salesOpen: true,
+    salesOpen: true, sellerInfo: '',
   });
   const me = async (id: number, extra: Record<string, string> = {}, init?: string) =>
     handle(

@@ -23,7 +23,7 @@ function setup(payments: Payment[] = [pending()]) {
   const deps: Deps = {
     repo, bot: new FakeBot(), botToken: 't', now: () => NOW, adminIds: [],
     prodamus: { shopUrl: 'https://shop.payform.ru/', secret: SECRET },
-    appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true,
+    appLink: 'https://t.me/b/a', botWebhookSecret: 's', siteUrl: null, linkSecret: 'ls', mailer: new FakeMailer(), salesOpen: true, sellerInfo: '',
   };
   return { repo, deps, handle: makeHandler(deps) };
 }
