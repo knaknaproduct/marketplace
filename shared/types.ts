@@ -48,7 +48,7 @@ export type Tariff = { code: 'sub' | 'top' | 'banner' | 'mailing'; title: string
 
 export type Payment = {
   id: string;
-  userId: number;
+  userId: number | null; // null — оплачено на сайте, ещё не привязано
   kind: 'purchase' | 'subscription' | 'promotion' | 'service';
   refId: string;
   amount: number;

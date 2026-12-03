@@ -8,7 +8,10 @@ import { promotionHandler } from './promotions';
 import { serviceHandler } from './services';
 
 
-export type PaymentHandler = (deps: Deps, p: Payment) => Promise<void>;
+/** Платёж с известным пользователем: обработчики вида работают только с такими. */
+export type BoundPayment = Payment & { userId: number };
+
+export type PaymentHandler = (deps: Deps, p: BoundPayment) => Promise<void>;
 
 /** Реестр обработчиков по виду платежа; purchase — здесь, остальные подставляют Task 9–11. */
 export const handlers: Record<Payment['kind'], PaymentHandler> = {
@@ -53,8 +56,10 @@ export async function applyPaid(
   if (!UUID.test(paymentId)) return 'unknown'; // не наш номер заказа; в uuid-колонку такое слать нельзя
   const paid = await deps.repo.markPaid(paymentId, prodamusId, now);
   if (!paid) return (await deps.repo.getPayment(paymentId)) ? 'duplicate' : 'unknown';
+  // Оплата на сайте без пользователя: обработчики ждут привязки (её делает отдельный шаг), здесь только учёт.
+  if (paid.userId === null) return 'applied';
   try {
-    await handlers[paid.kind](deps, paid);
+    await handlers[paid.kind](deps, { ...paid, userId: paid.userId });
   } catch (e) {
     // Платёж уже paid, повтор вебхука даст 'duplicate' — без алерта сбой никто не увидит.
     await alertAdmins(

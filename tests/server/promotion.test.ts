@@ -176,7 +176,7 @@ describe('оплата', () => {
     const payment = (await s.repo.getPayment(orderId!))!;
     s.state.now = NOW + DAY;
     const { handlers } = await import('../../server/payments');
-    await handlers.promotion(s.deps, payment);
+    await handlers.promotion(s.deps, { ...payment, userId: U });
     const [promo] = await s.repo.listAuthorPromotions(U);
     expect(promo).toMatchObject({ startsAt: NOW, endsAt: NOW + 7 * DAY });
   });

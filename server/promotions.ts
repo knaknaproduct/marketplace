@@ -1,6 +1,7 @@
 // Платное продвижение: слоты (freeFrom) и обработчик оплаты.
-import type { Payment, Promotion } from '../shared/types';
+import type { Promotion } from '../shared/types';
 import type { Deps } from './deps';
+import type { BoundPayment } from './payments';
 import { alertAdmins } from './delivery';
 import { formatDateMsk } from './dates';
 import { earliestSlot } from './slots';
@@ -25,7 +26,7 @@ export async function freeFrom(deps: Deps, type: Promotion['type'], sectionId: s
 }
 
 /** Оплата продвижения: проставляет окно (слот пересчитывается на момент оплаты), уведомляет автора/админов. */
-export async function promotionHandler(deps: Deps, p: Payment): Promise<void> {
+export async function promotionHandler(deps: Deps, p: BoundPayment): Promise<void> {
   const promo = await deps.repo.getPromotion(p.refId);
   if (!promo) throw new Error(`promotion: продвижения ${p.refId} нет (платёж ${p.id})`);
   if (promo.startsAt !== null && promo.endsAt !== null) return; // повтор: окно уже выставлено

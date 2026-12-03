@@ -158,7 +158,7 @@ test('обработчик упал после markPaid → всё равно 20
 
 test('все четыре вида имеют обработчик; service без заказа бросает (promotion/purchase/subscription/service проверяются своими тестами)', async () => {
   expect(Object.keys(orig).sort()).toEqual(['promotion', 'purchase', 'service', 'subscription']);
-  await expect(orig.service(setup().deps, pending({ kind: 'service' }))).rejects.toThrow('заказа');
+  await expect(orig.service(setup().deps, { ...pending({ kind: 'service' }), userId: 7 })).rejects.toThrow('заказа');
 });
 
 test('webhook: GET → 405, пустое тело → 400', async () => {
@@ -237,4 +237,11 @@ test('несовпадение суммы логирует контекст дл
 test('createPayment: не целая / неположительная сумма → ошибка, платёж не создан', async () => {
   const { deps } = setup([]);
   for (const a of [0, -5, 1.5, NaN]) await expect(createPayment(deps, 7, 'purchase', 'p1', a, 't')).rejects.toThrow();
+});
+
+test('оплата без пользователя (сайт): учитывается, обработчик не зовётся, повтор — duplicate', async () => {
+  const { deps, repo } = setup([pending({ userId: null })]);
+  expect(await applyPaid(deps, PAY_ID, 'pd-site', NOW)).toBe('applied');
+  expect((await repo.getPayment(PAY_ID))?.status).toBe('paid');
+  expect(await applyPaid(deps, PAY_ID, 'pd-site', NOW)).toBe('duplicate');
 });

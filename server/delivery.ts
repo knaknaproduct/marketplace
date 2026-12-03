@@ -11,6 +11,8 @@ export type DeliveryResult = 'delivered' | 'blocked' | 'no_files';
  * 'no_files' (товар удалён или без файлов) → ничего не помечается.
  */
 export async function deliverPurchase(deps: Deps, p: Payment): Promise<DeliveryResult> {
+  // Оплата на сайте без привязки: слать некому, привязка выдаст файлы сама.
+  if (p.userId === null) throw new Error(`выдача: у платежа ${p.id} нет пользователя`);
   const product = await deps.repo.getProduct(p.refId);
   if (!product || product.fileIds.length === 0) return 'no_files';
   const r = await deps.bot.sendFiles(p.userId, product.fileIds, `Спасибо за покупку «${product.title}»! Ваши файлы:`);

@@ -124,8 +124,21 @@ export interface Repo {
   /** Новый платёж (обычно pending). */
   createPayment(p: Payment): Promise<void>;
   getPayment(id: string): Promise<Payment | null>;
-  /** Атомарно pending → paid (prodamus_id, paid_at); null, если платежа нет или он уже не pending. */
-  markPaid(id: string, prodamusId: string, now: number): Promise<Payment | null>;
+  /** Атомарно pending → paid (prodamus_id, paid_at, отпечаток почты, если есть); null, если платежа нет или он уже не pending. */
+  markPaid(id: string, prodamusId: string, now: number, emailHash?: string | null): Promise<Payment | null>;
+  /** Атомарно: user_id ставится, только если он null. null — платежа нет. */
+  claimPayment(id: string, userId: number): Promise<{ result: 'claimed' | 'own' | 'taken'; payment: Payment } | null>;
+  /** Принудительная перепривязка админом; delivered_at сбрасывается. */
+  reassignPayment(id: string, userId: number): Promise<Payment | null>;
+  /** Оплаченные покупки по отпечатку почты, новые первыми, не больше 20. */
+  paymentsByEmail(emailHash: string): Promise<Payment[]>;
+  /** Оплачены не позже paidBefore и без пользователя, старые первыми, не больше 100. */
+  unclaimedPayments(paidBefore: number): Promise<Payment[]>;
+  /** Включены ли ссылки на сайт (settings.site_links). */
+  getSiteLinks(): Promise<boolean>;
+  setSiteLinks(on: boolean): Promise<void>;
+  /** true — можно; считает попытку. Окно фиксированное, начинается с первой попытки. */
+  hitRate(key: string, windowSec: number, max: number, now: number): Promise<boolean>;
 
   // --- Кабинет автора ---
   getPromoLink(code: string): Promise<PromoLink | null>;

@@ -76,7 +76,7 @@ const toPromotion = (r: PromoDbRow): Promotion => ({
 });
 
 type PaymentDbRow = {
-  id: string; user_id: number; kind: Payment['kind']; ref_id: string; amount: number;
+  id: string; user_id: number | null; kind: Payment['kind']; ref_id: string; amount: number;
   status: Payment['status']; prodamus_id: string | null; paid_at: number | null; delivered_at: number | null;
 };
 
@@ -550,16 +550,75 @@ export class SupabaseRepo implements Repo {
   }
 
   /** Один UPDATE … WHERE status='pending' — гонка двух вебхуков даёт строку ровно одному. */
-  async markPaid(id: string, prodamusId: string, now: number): Promise<Payment | null> {
+  async markPaid(id: string, prodamusId: string, now: number, emailHash?: string | null): Promise<Payment | null> {
     const rows = check(
       await this.db
         .from('payments')
-        .update({ status: 'paid', prodamus_id: prodamusId, paid_at: now })
+        .update({ status: 'paid', prodamus_id: prodamusId, paid_at: now, ...(emailHash ? { email_hash: emailHash } : {}) })
         .eq('id', id)
         .eq('status', 'pending')
         .select(PAYMENT_COLS),
     ) as PaymentDbRow[];
     return rows[0] ? toPayment(rows[0]) : null;
+  }
+
+  /** Один UPDATE … WHERE user_id IS NULL — из двух одновременных привязок строку получает одна. */
+  async claimPayment(id: string, userId: number): Promise<{ result: 'claimed' | 'own' | 'taken'; payment: Payment } | null> {
+    const rows = check(
+      await this.db.from('payments').update({ user_id: userId }).eq('id', id).is('user_id', null).select(PAYMENT_COLS),
+    ) as PaymentDbRow[];
+    if (rows[0]) return { result: 'claimed', payment: toPayment(rows[0]) };
+    const cur = await this.getPayment(id);
+    if (!cur) return null;
+    return { result: cur.userId === userId ? 'own' : 'taken', payment: cur };
+  }
+
+  async reassignPayment(id: string, userId: number): Promise<Payment | null> {
+    const rows = check(
+      await this.db.from('payments').update({ user_id: userId, delivered_at: null }).eq('id', id).select(PAYMENT_COLS),
+    ) as PaymentDbRow[];
+    return rows[0] ? toPayment(rows[0]) : null;
+  }
+
+  async paymentsByEmail(emailHash: string): Promise<Payment[]> {
+    const rows = check(
+      await this.db
+        .from('payments')
+        .select(PAYMENT_COLS)
+        .eq('email_hash', emailHash)
+        .eq('kind', 'purchase')
+        .eq('status', 'paid')
+        .order('paid_at', { ascending: false })
+        .limit(20),
+    ) as PaymentDbRow[];
+    return rows.map(toPayment);
+  }
+
+  async unclaimedPayments(paidBefore: number): Promise<Payment[]> {
+    const rows = check(
+      await this.db
+        .from('payments')
+        .select(PAYMENT_COLS)
+        .is('user_id', null)
+        .eq('status', 'paid')
+        .lte('paid_at', paidBefore)
+        .order('paid_at', { ascending: true })
+        .limit(100),
+    ) as PaymentDbRow[];
+    return rows.map(toPayment);
+  }
+
+  async getSiteLinks(): Promise<boolean> {
+    const r = check(await this.db.from('settings').select('value').eq('key', 'site_links').maybeSingle()) as { value: unknown } | null;
+    return r === null ? true : r.value !== false; // нет строки — включено, как по умолчанию в миграции
+  }
+
+  async setSiteLinks(on: boolean): Promise<void> {
+    check(await this.db.from('settings').upsert({ key: 'site_links', value: on }));
+  }
+
+  async hitRate(key: string, windowSec: number, max: number, now: number): Promise<boolean> {
+    return check(await this.db.rpc('hit_rate', { p_key: key, p_window: windowSec, p_max: max, p_now: now })) as boolean;
   }
 
   async getPromoLink(code: string): Promise<PromoLink | null> {

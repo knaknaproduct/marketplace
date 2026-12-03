@@ -62,7 +62,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.exec(`
     truncate users, authors, sections, collections, products, favorites, events, payments, promotions,
-      services, orders, promo_links, reports, broadcasts restart identity cascade;
+      services, orders, promo_links, reports, broadcasts, rate_limits restart identity cascade;
     update cron_lock set locked_until = 0;
   `);
 });
@@ -111,12 +111,12 @@ async function addPromo(productId: string, type: string, startsAt: number | null
 // ---------------------------------------------------------------- миграции
 describe('миграции', () => {
   it('все файлы применились по порядку, схема на месте', async () => {
-    expect(files.length).toBe(13);
+    expect(files.length).toBe(14);
     expect(files[0]).toBe('0001_init.sql');
     const tables = (await rows("select tablename from pg_tables where schemaname = 'public' order by 1")).map((r) => r.tablename);
     expect(tables).toEqual([
       'authors', 'broadcasts', 'collections', 'cron_lock', 'events', 'favorites', 'orders', 'payments',
-      'products', 'promo_links', 'promotions', 'reports', 'sections', 'services', 'tariffs', 'users',
+      'products', 'promo_links', 'promotions', 'rate_limits', 'reports', 'sections', 'services', 'settings', 'tariffs', 'users',
     ]);
     expect(await rows('select code, price, days, slots from tariffs order by code')).toEqual([
       { code: 'banner', price: 1500, days: 7, slots: 3 },
@@ -126,6 +126,7 @@ describe('миграции', () => {
     ]);
     expect(await rows("select id, public from storage.buckets where id = 'images'")).toEqual([{ id: 'images', public: false }]);
     expect(await rows('select * from cron_lock')).toEqual([{ id: 1, locked_until: 0 }]);
+    expect(await rows('select key, value from settings')).toEqual([{ key: 'site_links', value: true }]);
   });
 
   it('набор функций в базе совпадает с объявленными в миграциях', async () => {
@@ -137,7 +138,7 @@ describe('миграции', () => {
     expect(inDb).toEqual([...declared].sort());
     expect(inDb).toEqual([
       'admin_summary', 'assign_promotion_window', 'author_stats', 'authors_to_expire', 'authors_to_remind', 'broadcast_count',
-      'broadcast_recipients', 'extend_author_paid', 'mark_author_notices', 'promo_link_stats', 'set_discount_progress',
+      'broadcast_recipients', 'extend_author_paid', 'hit_rate', 'mark_author_notices', 'promo_link_stats', 'set_discount_progress',
       'try_cron_lock', 'visible_favorites', 'visible_products',
     ]);
   });
@@ -524,11 +525,33 @@ describe('promo_link_stats / admin_summary', () => {
   });
 });
 
+describe('платёж без пользователя (оплата на сайте)', () => {
+  it('не попадает в получателей рассылки, но входит в выручку', async () => {
+    await addUser(1);
+    await rows("insert into payments (id, user_id, kind, ref_id, amount, status, paid_at) values ($1, null, 'purchase', $2, 300, 'paid', 5)", [nextUuid(), nextUuid()]);
+    expect((await rows("select user_id from broadcast_recipients('buyers', 0, 10)")).length).toBe(0);
+    expect(await scalar("select broadcast_count('buyers')")).toBe(0);
+    const s = (await scalar('select admin_summary(0)')) as Row;
+    expect(s.revenue).toEqual({ purchase: 300 });
+  });
+});
+
+describe('hit_rate', () => {
+  it('окно фиксированное: max попыток, новое окно открывает снова, старые строки уходят', async () => {
+    const hit = async (k: string, now: number) => scalar('select hit_rate($1, 60, 2, $2)', [k, now]);
+    expect([await hit('a', 1000), await hit('a', 1001), await hit('a', 1059)]).toEqual([true, true, false]);
+    expect(await hit('a', 1060)).toBe(true);
+    await hit('old', 1000);
+    await hit('b', 1000 + 86400 + 1);
+    expect(await rows("select key from rate_limits where key = 'old'")).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------- права
 describe('права доступа', () => {
   it('anon и authenticated: нет execute на функциях и привилегий на таблицах; service_role — есть', async () => {
     const fns = await rows("select oid, oid::regprocedure::text as sig from pg_proc where pronamespace = 'public'::regnamespace");
-    expect(fns.length).toBe(14);
+    expect(fns.length).toBe(15);
     for (const f of fns) {
       for (const role of ['anon', 'authenticated']) {
         expect(await scalar('select has_function_privilege($1, $2::oid, $3)', [role, f.oid, 'execute']), `${role} execute ${f.sig}`).toBe(false);
@@ -536,7 +559,7 @@ describe('права доступа', () => {
       expect(await scalar('select has_function_privilege($1, $2::oid, $3)', ['service_role', f.oid, 'execute']), `service_role execute ${f.sig}`).toBe(true);
     }
     const tables = (await rows("select tablename from pg_tables where schemaname = 'public'")).map((r) => r.tablename as string);
-    expect(tables.length).toBe(16);
+    expect(tables.length).toBe(18);
     for (const t of tables) {
       for (const role of ['anon', 'authenticated']) {
         for (const priv of ['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) {

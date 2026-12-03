@@ -16,6 +16,9 @@ export class MemoryRepo implements Repo {
   private reports: Report[] = [];
   private payments: Payment[] = [];
   private paymentCreatedAt = new Map<string, number>();
+  private emailHashes = new Map<string, string>();
+  private siteLinks = true;
+  private rates = new Map<string, { start: number; count: number }>();
   private promoLinks = new Map<string, PromoLink>();
   private services = new Map<string, Service>();
   private orders: Order[] = [];
@@ -276,7 +279,7 @@ export class MemoryRepo implements Repo {
     return p ? { ...p } : null;
   }
 
-  async markPaid(id: string, prodamusId: string, now: number): Promise<Payment | null> {
+  async markPaid(id: string, prodamusId: string, now: number, emailHash?: string | null): Promise<Payment | null> {
     const p = this.payments.find((x) => x.id === id);
     if (!p || p.status !== 'pending') return null;
     // как unique(prodamus_id) в базе
@@ -284,7 +287,58 @@ export class MemoryRepo implements Repo {
     p.status = 'paid';
     p.prodamusId = prodamusId;
     p.paidAt = now;
+    if (emailHash) this.emailHashes.set(id, emailHash);
     return { ...p };
+  }
+
+  async claimPayment(id: string, userId: number): Promise<{ result: 'claimed' | 'own' | 'taken'; payment: Payment } | null> {
+    const p = this.payments.find((x) => x.id === id);
+    if (!p) return null;
+    if (p.userId === null) {
+      p.userId = userId;
+      return { result: 'claimed', payment: { ...p } };
+    }
+    return { result: p.userId === userId ? 'own' : 'taken', payment: { ...p } };
+  }
+
+  async reassignPayment(id: string, userId: number): Promise<Payment | null> {
+    const p = this.payments.find((x) => x.id === id);
+    if (!p) return null;
+    p.userId = userId;
+    p.deliveredAt = null;
+    return { ...p };
+  }
+
+  async paymentsByEmail(emailHash: string): Promise<Payment[]> {
+    return this.payments
+      .filter((x) => this.emailHashes.get(x.id) === emailHash && x.kind === 'purchase' && x.status === 'paid')
+      .sort((a, b) => (b.paidAt ?? 0) - (a.paidAt ?? 0))
+      .slice(0, 20)
+      .map((x) => ({ ...x }));
+  }
+
+  async unclaimedPayments(paidBefore: number): Promise<Payment[]> {
+    return this.payments
+      .filter((x) => x.userId === null && x.status === 'paid' && (x.paidAt ?? 0) <= paidBefore)
+      .sort((a, b) => (a.paidAt ?? 0) - (b.paidAt ?? 0))
+      .slice(0, 100)
+      .map((x) => ({ ...x }));
+  }
+
+  async getSiteLinks(): Promise<boolean> {
+    return this.siteLinks;
+  }
+
+  async setSiteLinks(on: boolean): Promise<void> {
+    this.siteLinks = on;
+  }
+
+  async hitRate(key: string, windowSec: number, max: number, now: number): Promise<boolean> {
+    for (const [k, v] of this.rates) if (k !== key && v.start < now - 86400) this.rates.delete(k);
+    const cur = this.rates.get(key);
+    const next = !cur || cur.start + windowSec <= now ? { start: now, count: 1 } : { start: cur.start, count: cur.count + 1 };
+    this.rates.set(key, next);
+    return next.count <= max;
   }
 
   async getPromoLink(code: string): Promise<PromoLink | null> {
@@ -471,7 +525,7 @@ export class MemoryRepo implements Repo {
     const out: Record<string, PromoLinkStats> = {};
     for (const code of this.promoLinks.keys()) {
       const ids = new Set([...this.users.values()].filter((u) => u.source === code).map((u) => u.id));
-      const paid = this.payments.filter((p) => ids.has(p.userId) && p.status === 'paid');
+      const paid = this.payments.filter((p) => p.userId !== null && ids.has(p.userId) && p.status === 'paid');
       const purchases = paid.filter((p) => p.kind === 'purchase');
       const fromAuthors = paid.filter((p) => p.kind !== 'purchase');
       out[code] = {
@@ -518,7 +572,7 @@ export class MemoryRepo implements Repo {
   }
 
   private segmentIds(segment: Broadcast['segment']): number[] {
-    const buyers = new Set(this.payments.filter((p) => p.kind === 'purchase' && p.status === 'paid').map((p) => p.userId));
+    const buyers = new Set(this.payments.filter((p) => p.kind === 'purchase' && p.status === 'paid').flatMap((p) => (p.userId === null ? [] : [p.userId])));
     return [...this.users.values()]
       .filter((u) => !u.botBlocked)
       .filter((u) => segment === 'all' || (segment === 'authors' ? this.authors.has(u.id) : buyers.has(u.id)))

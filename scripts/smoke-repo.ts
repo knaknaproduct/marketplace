@@ -2,6 +2,7 @@
 // ТОЛЬКО НА ТЕСТОВОМ ПРОЕКТЕ: прогон временно меняет общие строки — тариф mailing и аренду крона (cron_lock).
 // Ctrl+C: контракт останавливается, уборка выполняется; ошибка уборки — код выхода 1.
 // Запуск: npx tsx scripts/smoke-repo.ts   (SUPABASE_URL и SUPABASE_SERVICE_ROLE_KEY — в .dev.vars)
+// Общие строки, которые прогон временно меняет, возвращаются: тариф mailing, аренда крона, настройка site_links.
 // Все строки контракта помечены случайным prefix (8 hex): uuid-ключи `${prefix}-0000-4000-8000-…`,
 // user id в диапазоне userBase…userBase+999, промо-коды `${prefix}-…`, картинки `${prefix}/…`.
 import { randomBytes } from 'node:crypto';
@@ -74,8 +75,9 @@ function interruptible(repo: Repo): Repo {
 type TariffRow = { price: number; days: number; slots: number | null };
 
 /** Порядок учитывает FK: restrict (promotions→products, orders→services/authors, products→authors, payments/authors→users). */
-async function cleanup(mailing: TariffRow): Promise<void> {
+async function cleanup(mailing: TariffRow, siteLinks: unknown): Promise<void> {
   await tidy('tariffs.mailing', db.from('tariffs').update(mailing).eq('code', 'mailing'));
+  await tidy('settings.site_links', db.from('settings').upsert({ key: 'site_links', value: siteLinks }));
   await tidy('cron_lock', db.from('cron_lock').update({ locked_until: 0 }).eq('id', 1).gte('locked_until', CONTRACT_LOCK_FROM));
   await del('orders', 'author_id', userLo, userHi);
   await del('promotions', 'product_id', uuidLo, uuidHi);
@@ -90,9 +92,11 @@ async function cleanup(mailing: TariffRow): Promise<void> {
   await del('sections', 'id', uuidLo, uuidHi);
   await del('broadcasts', 'id', uuidLo, uuidHi);
   await del('payments', 'user_id', userLo, userHi);
+  await del('payments', 'id', uuidLo, uuidHi); // платежи без пользователя (оплата на сайте)
   await del('authors', 'user_id', userLo, userHi);
   await del('users', 'id', userLo, userHi);
   // like, а не диапазон: порядок строк зависит от collation базы
+  await tidy('rate_limits', db.from('rate_limits').delete().like('key', `${prefix}-%`));
   await tidy('promo_links', db.from('promo_links').delete().like('code', `${prefix}-%`));
   await tidy('storage', db.storage.from('images').remove([`${prefix}/cover.png`]));
 }
@@ -103,6 +107,13 @@ if (before.error || !before.data) {
   console.error(`Не прочитан тариф mailing — применены ли миграции? ${before.error?.message ?? 'строки нет'}`);
   process.exit(2);
 }
+const beforeLinks = await db.from('settings').select('value').eq('key', 'site_links').maybeSingle();
+if (beforeLinks.error) {
+  console.error(`Не прочитана настройка site_links — применена ли миграция 0014? ${beforeLinks.error.message}`);
+  process.exit(2);
+}
+// нет строки — включено (как по умолчанию в миграции)
+const siteLinks: unknown = beforeLinks.data?.value ?? true;
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {
     if (!interrupted) console.error('Прерывание: останавливаю проверки и убираю за собой, подождите…');
@@ -121,7 +132,7 @@ try {
   failed = true;
   if (!interrupted) console.error(e instanceof Error ? e.message : e);
 } finally {
-  await cleanup(before.data as TariffRow);
+  await cleanup(before.data as TariffRow, siteLinks);
 }
 if (interrupted) console.error(failed ? 'Прогон прерван.' : 'Прерывание пришло после окончания проверок.');
 process.exit(interrupted ? 130 : failed ? 1 : 0);

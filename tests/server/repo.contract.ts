@@ -63,7 +63,7 @@ export async function runRepoContract(makeRepo: () => Promise<Repo>, opts: Contr
     });
   };
   const mkSection = async (sort = 900_000): Promise<string> => (await repo.createSection({ id: uid(), title: `S${prefix}`, emoji: '', sort })).id;
-  const mkPayment = async (over: Partial<Payment> & { userId: number }): Promise<Payment> => {
+  const mkPayment = async (over: Partial<Payment> & { userId: number | null }): Promise<Payment> => {
     const p: Payment = { id: uid(), kind: 'purchase', refId: uid(), amount: 100, status: 'pending', prodamusId: null, paidAt: null, deliveredAt: null, ...over };
     await repo.createPayment(p);
     return p;
@@ -817,6 +817,48 @@ export async function runRepoContract(makeRepo: () => Promise<Repo>, opts: Contr
     await repo.updateBroadcast(b.id, { status: 'done' });
     assert.deepEqual(await running(), []);
     await repo.updateBroadcast(uid(), { cursor: 1 }); // no-op
+  });
+
+  await step('claimPayment: первый забирает, свой повтор — own, чужой — taken', async () => {
+    const a = await mkUser(); const b = await mkUser();
+    const p = await mkPayment({ userId: null });
+    assert.equal((await repo.claimPayment(p.id, a))?.result, 'claimed');
+    assert.equal((await repo.claimPayment(p.id, a))?.result, 'own');
+    const taken = await repo.claimPayment(p.id, b);
+    assert.deepEqual([taken?.result, taken?.payment.userId], ['taken', a]);
+    assert.equal(await repo.claimPayment(uid(), a), null);
+  });
+  await step('claimPayment: из двух одновременных привязок успешна одна', async () => {
+    const a = await mkUser(); const b = await mkUser();
+    const p = await mkPayment({ userId: null });
+    const r = await Promise.all([repo.claimPayment(p.id, a), repo.claimPayment(p.id, b)]);
+    assert.deepEqual(r.map((x) => x?.result).sort(), ['claimed', 'taken']);
+  });
+  await step('paymentsByEmail / unclaimedPayments / reassignPayment', async () => {
+    const hash = `${prefix}-mail`; const u = await mkUser();
+    const p = await mkPayment({ userId: null });
+    await repo.markPaid(p.id, `${prefix}-mail-1`, FUT, hash);
+    assert.deepEqual((await repo.paymentsByEmail(hash)).map((x) => x.id), [p.id]);
+    assert.ok((await repo.unclaimedPayments(FUT)).some((x) => x.id === p.id));
+    assert.ok(!(await repo.unclaimedPayments(FUT - 1)).some((x) => x.id === p.id));
+    await repo.setDelivered(p.id, FUT);
+    const r = await repo.reassignPayment(p.id, u);
+    assert.deepEqual([r?.userId, r?.deliveredAt], [u, null]);
+    assert.ok(!(await repo.unclaimedPayments(FUT)).some((x) => x.id === p.id));
+  });
+  await step('hitRate: max попыток в окне, новое окно открывает снова', async () => {
+    const k = `${prefix}-rate`;
+    assert.deepEqual([await repo.hitRate(k, 60, 2, FUT), await repo.hitRate(k, 60, 2, FUT + 1), await repo.hitRate(k, 60, 2, FUT + 59)], [true, true, false]);
+    assert.equal(await repo.hitRate(k, 60, 2, FUT + 60), true);
+  });
+  await step('siteLinks: переключается (с восстановлением)', async () => {
+    const orig = await repo.getSiteLinks();
+    try {
+      await repo.setSiteLinks(false);
+      assert.equal(await repo.getSiteLinks(), false);
+    } finally {
+      await repo.setSiteLinks(orig);
+    }
   });
 
   await step('images: putImage / getImage', async () => {
