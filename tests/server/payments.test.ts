@@ -242,6 +242,8 @@ test('createPayment: не целая / неположительная сумма
 test('оплата без пользователя (сайт): учитывается, обработчик не зовётся, повтор — duplicate', async () => {
   const { deps, repo } = setup([pending({ userId: null })]);
   expect(await applyPaid(deps, PAY_ID, 'pd-site', NOW)).toBe('applied');
+  expect(calls).toHaveLength(0);
   expect((await repo.getPayment(PAY_ID))?.status).toBe('paid');
   expect(await applyPaid(deps, PAY_ID, 'pd-site', NOW)).toBe('duplicate');
+  expect(calls).toHaveLength(0);
 });

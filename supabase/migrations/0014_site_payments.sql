@@ -28,14 +28,15 @@ alter table rate_limits enable row level security;
 grant select, insert, update, delete on table rate_limits to service_role;
 
 -- true — попытка допустима (и засчитана). Один insert … on conflict do update; заодно удаляет строки старше суток.
--- Data-modifying CTE — на верхнем уровне запроса. Строку самого p_key удаление не трогает: ею занимается upsert.
+-- Data-modifying CTE — на верхнем уровне запроса. Строку самого p_key удаление не трогает: ею занимается upsert; занятые строки пропускаются (skip locked), чтобы параллельные вызовы не блокировали друг друга.
 create or replace function hit_rate(p_key text, p_window integer, p_max integer, p_now bigint)
 returns boolean
 language sql
 volatile
 as $$
   with cleanup as (
-    delete from rate_limits where window_start < p_now - 86400 and key <> p_key
+    delete from rate_limits where key in (
+      select key from rate_limits where window_start < p_now - 86400 and key <> p_key for update skip locked)
   ),
   hit as (
     insert into rate_limits as r (key, window_start, count) values (p_key, p_now, 1)

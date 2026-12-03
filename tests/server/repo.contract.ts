@@ -839,6 +839,11 @@ export async function runRepoContract(makeRepo: () => Promise<Repo>, opts: Contr
     const p = await mkPayment({ userId: null });
     await repo.markPaid(p.id, `${prefix}-mail-1`, FUT, hash);
     assert.deepEqual((await repo.paymentsByEmail(hash)).map((x) => x.id), [p.id]);
+    const newer = await mkPayment({ userId: null });
+    await repo.markPaid(newer.id, `${prefix}-mail-2`, FUT + 10, hash);
+    const svc = await mkPayment({ userId: null, kind: 'service' });
+    await repo.markPaid(svc.id, `${prefix}-mail-3`, FUT + 20, hash); // не покупка — не входит
+    assert.deepEqual((await repo.paymentsByEmail(hash)).map((x) => x.id), [newer.id, p.id]);
     assert.ok((await repo.unclaimedPayments(FUT)).some((x) => x.id === p.id));
     assert.ok(!(await repo.unclaimedPayments(FUT - 1)).some((x) => x.id === p.id));
     await repo.setDelivered(p.id, FUT);
