@@ -87,7 +87,8 @@ test('в приложении подписку не оплатить: маршр
   const s = setup();
   await s.repo.upsertAuthor(author(U, null, null));
   expect((await s.call('POST', '/author/subscription')).status).toBe(404);
-  expect(await s.repo.getPayment(crypto.randomUUID())).toBeNull();
+  expect(await s.repo.listPurchases(U)).toEqual([]);
+  expect((await s.repo.getAuthor(U))!.paidUntil).toBeNull();
 });
 
 test('повтор вебхука не продлевает второй раз', async () => {

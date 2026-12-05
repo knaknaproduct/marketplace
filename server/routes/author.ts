@@ -159,7 +159,8 @@ export async function authorRoute(ctx: Ctx, deps: Deps, req: Request, route: str
   if (!known) throw notFound();
   if (!(await deps.repo.getAuthor(ctx.user.id))) throw new HttpError(403, 'Сначала станьте автором');
 
-  if (a === 'promotions') return json(200, await deps.repo.listAuthorPromotions(ctx.user.id));
+  // Окно есть только у оплаченного продвижения; строки без окна — брошенные оплаты, автору их не показываем.
+  if (a === 'promotions') return json(200, (await deps.repo.listAuthorPromotions(ctx.user.id)).filter((p) => p.startsAt !== null));
   if (a === 'stats') return stats(ctx, deps, new URL(req.url).searchParams);
   if (route.length === 2) {
     if (m === 'POST') return createProduct(ctx, deps, req);

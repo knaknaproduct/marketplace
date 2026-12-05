@@ -217,4 +217,11 @@ describe('GET /author/promotions', () => {
     expect(list).toHaveLength(1);
     expect(list[0].productId).toBe(MY);
   });
+
+  test('брошенная оплата (без окна) не отдаётся', async () => {
+    const s = await ready();
+    await s.buy('top'); // платёж не оплачен
+    expect(await s.repo.listAuthorPromotions(U)).toHaveLength(1);
+    expect(await (await s.call('GET', '/author/promotions')).json()).toEqual([]);
+  });
 });

@@ -93,7 +93,7 @@ test('продвижение: только уже купленное, с дат�
   const { container } = render(<Promotions products={[page({ id: pid, title: 'Мой гайд', status: 'published' }) as never]} />);
   expect(await screen.findByText('Топ раздела')).toBeInTheDocument();
   expect(screen.getByText(/Мой гайд · \d{2}\.\d{2}\.\d{4} — \d{2}\.\d{2}\.\d{4}/)).toBeInTheDocument();
-  expect(screen.getByText(/Ожидает запуска/)).toBeInTheDocument();
+  expect(screen.getAllByText(/ — /)).toHaveLength(1); // неоплаченная строка (без окна) не показывается
   expect(screen.getByText(/Завершено/)).toBeInTheDocument();
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();

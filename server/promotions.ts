@@ -8,6 +8,7 @@ import { earliestSlot } from './slots';
 
 const FAR = Number.MAX_SAFE_INTEGER;
 
+// freeFrom ждёт этапа 3 (оплата продвижения автором на сайте); в приложении не используется.
 /**
  * Оценка: ближайшее t ≥ now, с которого окно [t, t+days) помещается (занято < slots). Для GET offer;
  * реальное окно выдаёт атомарно repo.assignPromotionWindow. Занимают только промо с окном, в т.ч. запланированные вперёд.
