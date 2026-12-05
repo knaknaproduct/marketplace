@@ -4,6 +4,7 @@ import type { Deps } from '../deps';
 import { bad, body, HttpError, json, str, UUID } from '../http';
 import { BROADCAST_SEGMENTS, type ProductRow } from '../repo';
 import type { Broadcast, Collection, Order, Payment, Promotion, Report, Section, Service, Tariff } from '../../shared/types';
+import { deliverAndAlert } from '../delivery';
 import { DAY } from '../slots';
 import { toPublicProduct } from './catalog';
 import { int, parseProductInput, PRODUCT_INPUT_KEYS, type ProductInput } from './author.validate';
@@ -301,6 +302,29 @@ async function siteLinks(deps: Deps, req: Request): Promise<Response> {
   return json(200, { on: await deps.repo.getSiteLinks(), siteUrl: deps.siteUrl });
 }
 
+// --- Непривязанные оплаты ---
+
+/** GET /api/admin/unclaimed: оплаченные покупки на сайте, которые никто не привязал за сутки. Почта не отдаётся (её в базе нет). */
+async function listUnclaimed(ctx: Ctx, deps: Deps): Promise<Response> {
+  const rows = await deps.repo.unclaimedPayments(ctx.now - DAY);
+  const products = await deps.repo.getProducts([...new Set(rows.map((p) => p.refId))]);
+  const title = new Map(products.map((p) => [p.id, p.title]));
+  return json(200, rows.map((p) => ({ id: p.id, title: title.get(p.refId) ?? 'Мини-продукт', amount: p.amount, paidAt: p.paidAt })));
+}
+
+/** POST /api/admin/payments/:id/assign: привязка (или перепривязка) оплаченной покупки к Telegram-аккаунту и выдача файлов ему. */
+async function assignPayment(deps: Deps, id: string, b: Record<string, unknown>): Promise<Response> {
+  const userId = b.userId;
+  if (typeof userId !== 'number' || !Number.isSafeInteger(userId) || userId <= 0) throw bad('Нужен Telegram id');
+  const payment = await deps.repo.getPayment(uuid(id));
+  if (!payment) throw notFound();
+  if (payment.kind !== 'purchase' || payment.status !== 'paid') throw bad('Можно привязать только оплаченную покупку');
+  if (!(await deps.repo.getUser(userId))) throw bad('Пользователь ещё не запускал бота');
+  const next = await deps.repo.reassignPayment(id, userId);
+  if (!next) throw notFound();
+  return json(200, { delivered: (await deliverAndAlert(deps, next)) === 'delivered' });
+}
+
 // --- Рассылки ---
 
 const segmentOf = (v: unknown): Broadcast['segment'] => {
@@ -379,6 +403,12 @@ export async function adminRoute(ctx: Ctx, deps: Deps, req: Request, route: stri
       break;
     case 'site-links':
       if (len === 2 && (m === 'GET' || m === 'PUT')) return siteLinks(deps, req);
+      break;
+    case 'unclaimed':
+      if (len === 2 && m === 'GET') return listUnclaimed(ctx, deps);
+      break;
+    case 'payments':
+      if (len === 4 && act === 'assign' && m === 'POST') return assignPayment(deps, id, await body(req));
       break;
     case 'broadcasts':
       if (len === 3 && id === 'count' && m === 'GET') return json(200, { count: await deps.repo.broadcastCount(segmentOf(sp.get('segment'))) });

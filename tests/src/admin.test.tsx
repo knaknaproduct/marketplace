@@ -8,6 +8,7 @@ import { CatalogAdmin } from '../../src/screens/admin/CatalogAdmin';
 import { Orders } from '../../src/screens/admin/Orders';
 import { PromoLinks } from '../../src/screens/admin/PromoLinks';
 import { Reports } from '../../src/screens/admin/Reports';
+import { Unclaimed } from '../../src/screens/admin/Unclaimed';
 import { Summary } from '../../src/screens/admin/Summary';
 import { cleanup, ME, mockApi, mockTelegram, page } from './helpers';
 
@@ -297,4 +298,95 @@ test('сводка: ошибка сохранения показана рядо�
   fireEvent.click(await screen.findByRole('switch', { name: 'Ссылки на сайт' }));
   expect(await screen.findByText('База недоступна')).toBeInTheDocument();
   expect(screen.getByRole('switch', { name: 'Ссылки на сайт' })).toBeChecked();
+});
+
+// --- Непривязанные оплаты ---
+
+const PAY1 = '00000000-0000-4000-8000-000000000010';
+const UNCLAIMED = [{ id: PAY1, title: 'Гайд', amount: 490, paidAt: 1_700_000_000 }];
+
+test('непривязанные: список с названием, суммой, датой по Москве и id платежа; меню ведёт на экран', async () => {
+  mockApi({ 'GET /api/admin/unclaimed': UNCLAIMED });
+  const first = render(<Unclaimed />);
+  expect(await screen.findByText('Гайд')).toBeInTheDocument();
+  expect(screen.getByText(/490\s₽/)).toBeInTheDocument();
+  expect(screen.getByText(/15\.11\.2023/)).toBeInTheDocument();
+  expect(screen.getByText(PAY1)).toBeInTheDocument();
+  first.unmount();
+  cleanup();
+  mockTelegram();
+  mockApi({ 'GET /api/me': { ...ME, isAdmin: true } });
+  const onView = vi.fn();
+  render(<AdminHome onView={onView} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Непривязанные оплаты/ }));
+  expect(onView).toHaveBeenCalledWith('unclaimed');
+});
+
+test('непривязанные: пусто — «Все оплаты привязаны», форма «Перепривязать» всё равно есть', async () => {
+  mockApi({ 'GET /api/admin/unclaimed': [] });
+  render(<Unclaimed />);
+  expect(await screen.findByText('Все оплаты привязаны')).toBeInTheDocument();
+  expect(screen.getByText('Перепривязать')).toBeInTheDocument();
+  expect(screen.getByLabelText('ID платежа')).toBeInTheDocument();
+  expect(screen.getByLabelText('Telegram id')).toBeInTheDocument();
+});
+
+test('непривязанные: «Привязать» в строке подставляет id платежа в форму', async () => {
+  mockApi({ 'GET /api/admin/unclaimed': UNCLAIMED });
+  render(<Unclaimed />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Привязать' }));
+  expect(screen.getByLabelText('ID платежа')).toHaveValue(PAY1);
+});
+
+test('перепривязка: подтверждение с id и Telegram id, отказ — запроса нет; согласие — запрос, результат, список обновлён', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const { calls } = mockApi({
+    'GET /api/admin/unclaimed': UNCLAIMED,
+    [`POST /api/admin/payments/${PAY1}/assign`]: { delivered: true },
+  });
+  render(<Unclaimed />);
+  await screen.findByText('Гайд');
+  fill('ID платежа', ` ${PAY1} `);
+  fill('Telegram id', '7');
+  fireEvent.click(screen.getByRole('button', { name: 'Привязать к Telegram id' }));
+  expect(confirm).toHaveBeenCalledWith(`Привязать оплату ${PAY1} к Telegram id 7? Файлы уйдут этому человеку.`);
+  expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Привязать к Telegram id' }));
+  expect(await screen.findByText('Файлы отправлены')).toBeInTheDocument();
+  expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ userId: 7 });
+  await waitFor(() => expect(calls.filter((c) => c.path === '/api/admin/unclaimed')).toHaveLength(2));
+});
+
+test('перепривязка: файлы не ушли — отдельный текст; ошибка сервера — под формой; неверные поля не уходят на сервер', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const { calls } = mockApi({
+    'GET /api/admin/unclaimed': [],
+    [`POST /api/admin/payments/${PAY1}/assign`]: { delivered: false },
+  });
+  const first = render(<Unclaimed />);
+  await screen.findByText('Все оплаты привязаны');
+  const go = () => fireEvent.click(screen.getByRole('button', { name: 'Привязать к Telegram id' }));
+  fill('ID платежа', PAY1);
+  fill('Telegram id', 'abc');
+  go();
+  expect(await screen.findByText('Telegram id — положительное число')).toBeInTheDocument();
+  fill('Telegram id', '8');
+  fill('ID платежа', '');
+  go();
+  expect(await screen.findByText('Укажите id платежа')).toBeInTheDocument();
+  expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  fill('ID платежа', PAY1);
+  go();
+  expect(await screen.findByText('Привязано, но файлы не ушли: человек не запускал бота или файлов нет')).toBeInTheDocument();
+  first.unmount();
+  cleanup();
+  mockTelegram();
+  mockApi({ 'GET /api/admin/unclaimed': [], [`POST /api/admin/payments/${PAY1}/assign`]: { __status: 400, error: 'Пользователь ещё не запускал бота' } });
+  render(<Unclaimed />);
+  await screen.findByText('Все оплаты привязаны');
+  fill('ID платежа', PAY1);
+  fill('Telegram id', '8');
+  go();
+  expect(await screen.findByText('Пользователь ещё не запускал бота')).toBeInTheDocument();
 });

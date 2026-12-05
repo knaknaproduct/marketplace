@@ -8,12 +8,14 @@ import { PromoLinks } from './PromoLinks';
 import { Reports } from './Reports';
 import { Summary } from './Summary';
 import { Tariffs } from './Tariffs';
+import { Unclaimed } from './Unclaimed';
 
 const MENU: [AdminView, string, string][] = [
   ['summary', 'Сводка', 'Выручка и новые пользователи'],
   ['catalog', 'Каталог', 'Разделы, подборки, свои товары'],
   ['reports', 'Жалобы', 'Модерация товаров'],
   ['orders', 'Заказы услуг', 'Выполнение и услуги'],
+  ['unclaimed', 'Непривязанные оплаты', 'Оплаты с сайта без Telegram, ручная привязка'],
   ['promo', 'Промо-ссылки', 'Реферальные ссылки и статистика'],
   ['tariffs', 'Тарифы', 'Цены и места продвижения'],
   ['broadcast', 'Рассылка', 'Сообщение пользователям бота'],
@@ -27,6 +29,7 @@ function Body({ view }: { view: AdminView }) {
     case 'catalog': return <CatalogAdmin />;
     case 'reports': return <Reports />;
     case 'orders': return <Orders />;
+    case 'unclaimed': return <Unclaimed />;
     case 'promo': return <PromoLinks />;
     case 'tariffs': return <Tariffs />;
     case 'broadcast': return <Broadcast />;

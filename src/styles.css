@@ -180,6 +180,7 @@ svg.i { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-widt
 .field input, .field textarea, .field select, .ta { width: 100%; border: 0; border-radius: 10px; padding: 10px; background: var(--bg2); color: var(--text); font: inherit; resize: none; }
 .field input[type='file'] { padding: 8px; }
 .block .note { margin: 6px 0 0; }
+.mono { font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; user-select: all; }
 .note.ok { color: var(--green); }
 .mb.sm { flex: none; height: 40px; font-size: 15px; margin-top: 10px; }
 .btns { display: flex; gap: 10px; margin-top: 10px; }

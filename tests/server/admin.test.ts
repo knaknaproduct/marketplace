@@ -1,5 +1,6 @@
 import type { Broadcast, Collection, Payment, Section, Service, Tariff } from '../../shared/types';
 import { author, DAY, id, NOW, prod } from './engagement-setup';
+import { claimCode } from '../../server/links';
 import { ADMIN, APP, marketSetup } from './market-setup';
 
 const NOT_ADMIN = 5;
@@ -14,7 +15,7 @@ test('любой /api/admin/* не-админу → 403', async () => {
     ['POST', '/admin/products', {}], ['PATCH', `/admin/products/${id(1)}`, {}], ['POST', `/admin/products/${id(1)}/block`],
     ['POST', `/admin/products/${id(1)}/unblock`], ['GET', '/admin/reports?status=open'], ['POST', `/admin/reports/${id(1)}`, {}],
     ['POST', '/admin/promotions', {}], ['GET', '/admin/orders'], ['PATCH', `/admin/orders/${id(1)}`, {}],
-    ['GET', '/admin/summary'], ['GET', '/admin/site-links'], ['PUT', '/admin/site-links', { on: false }], ['GET', '/admin/broadcasts/count?segment=all'], ['POST', '/admin/broadcasts', {}], ['GET', '/admin/unknown'],
+    ['GET', '/admin/summary'], ['GET', '/admin/unclaimed'], ['POST', `/admin/payments/${id(1)}/assign`, { userId: 7 }], ['GET', '/admin/site-links'], ['PUT', '/admin/site-links', { on: false }], ['GET', '/admin/broadcasts/count?segment=all'], ['POST', '/admin/broadcasts', {}], ['GET', '/admin/unknown'],
   ];
   for (const [m, p, b] of cases) expect([m, p, (await s.call(m, p, NOT_ADMIN, b)).status]).toEqual([m, p, 403]);
 });
@@ -309,4 +310,84 @@ test('GET /admin/products: свои товары всех статусов с fi
   expect(list.find((x) => x.id === id(2))).toMatchObject({ status: 'blocked', fileIds: ['f'] });
   const t = (await (await s.admin('GET', '/admin/tariffs')).json()) as Tariff[];
   expect(t.map((x) => x.code).sort()).toEqual(['banner', 'mailing', 'sub', 'top']);
+});
+
+// --- Непривязанные оплаты ---
+
+const sitePay = (n: number, over: Partial<Payment> = {}): Payment => ({
+  id: id(n), userId: null, kind: 'purchase', refId: id(1), amount: 490, status: 'paid', prodamusId: 'p' + n, paidAt: NOW - DAY, deliveredAt: null, ...over,
+});
+const TAKEN = 'Эта покупка уже привязана к другому аккаунту Telegram. Напишите в поддержку, мы поможем.';
+
+test('GET /admin/unclaimed: только оплаты старше суток без пользователя; название товара, «Мини-продукт» без товара', async () => {
+  const s = marketSetup();
+  s.repo.seed({
+    products: [prod({ id: id(1), title: 'Гайд' })],
+    payments: [
+      sitePay(10, { paidAt: NOW - DAY }), sitePay(11, { paidAt: NOW - DAY + 1 }), sitePay(12, { paidAt: NOW - DAY - 5, refId: id(9) }),
+      sitePay(13, { userId: 7 }), sitePay(14, { status: 'pending', paidAt: null }),
+    ],
+  });
+  const r = await s.admin('GET', '/admin/unclaimed');
+  expect(r.status).toBe(200);
+  expect(await r.json()).toEqual([
+    { id: id(12), title: 'Мини-продукт', amount: 490, paidAt: NOW - DAY - 5 },
+    { id: id(10), title: 'Гайд', amount: 490, paidAt: NOW - DAY },
+  ]);
+});
+
+test('assign: непривязанная покупка → пользователю 7, файлы ушли ему, delivered: true', async () => {
+  const s = marketSetup();
+  s.repo.seed({ products: [prod({ id: id(1), fileIds: ['f1'] })], payments: [sitePay(10)] });
+  await s.repo.ensureUser({ id: 7, name: 'U7', username: null, source: null });
+  const r = await s.admin('POST', `/admin/payments/${id(10)}/assign`, { userId: 7 });
+  expect([r.status, await r.json()]).toEqual([200, { delivered: true }]);
+  expect(s.bot.calls.filter((c) => c.kind === 'files').map((c) => c.chatId)).toEqual([7]);
+  expect(await s.repo.getPayment(id(10))).toMatchObject({ userId: 7, deliveredAt: NOW });
+});
+
+test('assign: перепривязка выданной покупки с 7 на 8 — файлы уходят 8, /start от 7 получает отказ', async () => {
+  const s = marketSetup();
+  s.repo.seed({ products: [prod({ id: id(1), fileIds: ['f1'] })], payments: [sitePay(10, { userId: 7, deliveredAt: NOW - 100 })] });
+  await s.repo.ensureUser({ id: 8, name: 'U8', username: null, source: null });
+  expect(await (await s.admin('POST', `/admin/payments/${id(10)}/assign`, { userId: 8 })).json()).toEqual({ delivered: true });
+  expect(s.bot.calls.filter((c) => c.kind === 'files').map((c) => c.chatId)).toEqual([8]);
+  const code = await claimCode('ls', id(10));
+  await s.handle(new Request('http://x/api/bot/webhook', {
+    method: 'POST', headers: { 'x-telegram-bot-api-secret-token': 's' },
+    body: JSON.stringify({ update_id: 1, message: { message_id: 1, chat: { id: 7 }, from: { id: 7, first_name: 'U7' }, text: `/start ${code}` } }),
+  }));
+  expect(s.bot.calls.filter((c) => c.kind === 'message' && c.chatId === 7).map((c) => (c as { text: string }).text)).toEqual([TAKEN]);
+});
+
+test('assign: бот заблокирован или файлов нет → привязка есть, delivered: false', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const s = marketSetup();
+  s.repo.seed({ products: [prod({ id: id(1), fileIds: ['f1'] }), prod({ id: id(2), fileIds: [] })], payments: [sitePay(10), sitePay(11, { refId: id(2) })] });
+  await s.repo.ensureUser({ id: 7, name: 'U7', username: null, source: null });
+  s.bot.result = 'blocked';
+  expect(await (await s.admin('POST', `/admin/payments/${id(10)}/assign`, { userId: 7 })).json()).toEqual({ delivered: false });
+  s.bot.result = 'ok';
+  expect(await (await s.admin('POST', `/admin/payments/${id(11)}/assign`, { userId: 7 })).json()).toEqual({ delivered: false });
+  expect((await s.repo.getPayment(id(11)))!.userId).toBe(7);
+  vi.restoreAllMocks();
+});
+
+test('assign: ошибки — нет пользователя, неверный userId, не покупка / не оплачено, неизвестный и неверный id', async () => {
+  const s = marketSetup();
+  s.repo.seed({ products: [prod({ id: id(1) })], payments: [sitePay(10), sitePay(11, { kind: 'subscription' }), sitePay(12, { status: 'pending', paidAt: null })] });
+  await s.repo.ensureUser({ id: 7, name: 'U7', username: null, source: null });
+  const err = async (pid: string, b: unknown) => {
+    const r = await s.admin('POST', `/admin/payments/${pid}/assign`, b);
+    return [r.status, ((await r.json()) as { error: string }).error];
+  };
+  expect(await err(id(10), { userId: 98 })).toEqual([400, 'Пользователь ещё не запускал бота']);
+  for (const userId of ['7', 0, -1, 1.5, 2 ** 60, null]) expect(await err(id(10), { userId })).toEqual([400, 'Нужен Telegram id']);
+  expect(await err(id(10), {})).toEqual([400, 'Нужен Telegram id']);
+  expect(await err(id(11), { userId: 7 })).toEqual([400, 'Можно привязать только оплаченную покупку']);
+  expect(await err(id(12), { userId: 7 })).toEqual([400, 'Можно привязать только оплаченную покупку']);
+  expect((await s.admin('POST', `/admin/payments/${id(404)}/assign`, { userId: 7 })).status).toBe(404);
+  expect((await s.admin('POST', '/admin/payments/zzz/assign', { userId: 7 })).status).toBe(404);
+  expect((await s.repo.getPayment(id(10)))!.userId).toBeNull();
+  expect(s.bot.calls).toEqual([]);
 });
