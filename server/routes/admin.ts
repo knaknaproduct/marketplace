@@ -293,6 +293,18 @@ async function summary(ctx: Ctx, deps: Deps, sp: URLSearchParams): Promise<Respo
   return json(200, { revenue, ownSales, newUsers: stats.newUsers, newAuthors: stats.newAuthors });
 }
 
+// --- Ссылки на сайт ---
+
+/** GET/PUT /api/admin/site-links: выключатель «Подробнее на сайте» для всех покупателей. */
+async function siteLinks(deps: Deps, req: Request): Promise<Response> {
+  if (req.method === 'PUT') {
+    const b = await body(req);
+    if (typeof b.on !== 'boolean' || Object.keys(b).length !== 1) throw bad('Ожидается { on: true/false }');
+    await deps.repo.setSiteLinks(b.on);
+  }
+  return json(200, { on: await deps.repo.getSiteLinks(), siteUrl: deps.siteUrl });
+}
+
 // --- Рассылки ---
 
 const segmentOf = (v: unknown): Broadcast['segment'] => {
@@ -368,6 +380,9 @@ export async function adminRoute(ctx: Ctx, deps: Deps, req: Request, route: stri
       break;
     case 'summary':
       if (len === 2 && m === 'GET') return summary(ctx, deps, sp);
+      break;
+    case 'site-links':
+      if (len === 2 && (m === 'GET' || m === 'PUT')) return siteLinks(deps, req);
       break;
     case 'broadcasts':
       if (len === 3 && id === 'count' && m === 'GET') return json(200, { count: await deps.repo.broadcastCount(segmentOf(sp.get('segment'))) });

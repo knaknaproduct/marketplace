@@ -5,7 +5,6 @@ import { HttpError, json, UUID } from '../http';
 import { claimCode } from '../links';
 import { paymentLink } from '../prodamus';
 import type { ProductRow } from '../repo';
-import { isSellable } from '../sellable';
 import { isVisible } from '../visibility';
 import { freeFrom } from '../promotions';
 import type { Promotion } from '../../shared/types';
@@ -118,20 +117,4 @@ export async function startPurchase(
     if (pending && pending.amount === product.price) return { url: await paymentUrl(deps, pending, product.title, returnPath) };
   }
   return { url: (await createPayment(deps, userId, 'purchase', product.id, product.price, product.title, returnPath)).url };
-}
-
-/** POST /api/products/:id/buy → { url } — ссылка на оплату собственного товара. */
-export async function buy(ctx: Ctx, deps: Deps, productId: string): Promise<Response> {
-  if (!UUID.test(productId)) throw new HttpError(404, 'Не найдено');
-  const product = await deps.repo.getProduct(productId);
-  const author = product?.authorId == null ? null : await deps.repo.getAuthor(product.authorId);
-  if (!product || !isVisible(product, author, ctx.now)) throw new HttpError(404, 'Не найдено');
-  if (!isSellable(product)) {
-    if (product.kind !== 'own') throw new HttpError(400, 'Этот товар покупается у автора');
-    if (product.price <= 0) throw new HttpError(400, 'Бесплатный товар — напишите нам');
-    throw new HttpError(400, 'Для публикации своего товара нужны файлы');
-  }
-  const r = await startPurchase(deps, ctx.user.id, product, ctx.now);
-  if ('bought' in r) throw new HttpError(409, 'Уже куплено');
-  return json(200, { url: r.url });
 }

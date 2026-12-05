@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ProductPage } from '../../server/routes/catalog';
-import { ProductCard, discountOf, formatLabel, formatPrice } from '../components/ProductCard';
+import { FORMAT_LABEL } from '../../shared/formats';
+import { ProductCard } from '../components/ProductCard';
 import { ReportDialog } from '../components/ReportDialog';
 import { ErrorBox, Loading } from '../components/Status';
 import { api } from '../lib/api';
@@ -10,10 +11,11 @@ import { errorText, useLoad } from '../lib/useLoad';
 
 const HINT = 'Если файлы не пришли — откройте чат с ботом и нажмите «Запустить»';
 
-/** Экран товара. Для own — оплата внутри приложения, для external — только переход к автору. */
+/** Экран товара. Цен и оплаты здесь нет: покупка — на сайте, куда ведёт одна нейтральная кнопка. */
 export function Product({ id, onOpen }: { id: string; onOpen(id: string): void }) {
   const { data: p, error, reload, setData } = useLoad(() => api<ProductPage>(`/api/products/${id}`));
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [report, setReport] = useState(false);
   const [shot, setShot] = useState(0);
@@ -53,22 +55,19 @@ export function Product({ id, onOpen }: { id: string; onOpen(id: string): void }
     }
   }
 
-  const buy = () =>
-    run(async () => {
-      const { url } = await api<{ url: string }>(`/api/products/${id}/buy`, { method: 'POST' });
-      tg.openLink(url);
-    });
-
   const resend = () =>
     run(async () => {
       const { delivered } = await api<{ delivered: boolean }>(`/api/purchases/${id}/resend`, { method: 'POST' });
       setNote(delivered ? { text: 'Файлы отправлены в чат с ботом' } : { text: HINT, bad: true });
     });
 
-  function buyExternal() {
-    // Ссылку открываем сразу, в том же жесте; событие — фоном, статистика не должна мешать покупке.
-    api('/api/events', { method: 'POST', body: JSON.stringify({ productId: id, type: 'buy_click' }) }).catch(() => {});
-    if (p!.buyUrl) tg.openUrl(p!.buyUrl);
+  function openSite(url: string) {
+    // Ссылку открываем сразу, в том же жесте; событие — фоном, статистика не должна мешать переходу.
+    tg.openLink(url);
+    setOpening(true);
+    api('/api/events', { method: 'POST', body: JSON.stringify({ productId: id, type: 'buy_click' }) })
+      .catch(() => {})
+      .finally(() => setOpening(false));
   }
 
   async function share() {
@@ -92,9 +91,9 @@ export function Product({ id, onOpen }: { id: string; onOpen(id: string): void }
     }
   }
 
-  const discount = discountOf(p);
   const shots = [p.coverUrl, ...p.previewUrls].filter((u): u is string => !!u);
   const external = p.kind === 'external';
+  const siteUrl = p.siteUrl;
 
   return (
     <>
@@ -115,17 +114,8 @@ export function Product({ id, onOpen }: { id: string; onOpen(id: string): void }
 
       <div className="block">
         <div className="meta">
-          <span className="tag">{formatLabel(p.format)}</span>
+          <span className="tag">{FORMAT_LABEL[p.format]}</span>
           {external ? <span className="tag">Товар автора</span> : <span className="tag">Полка</span>}
-        </div>
-        <div className="price">
-          <b>{formatPrice(p.price)}</b>
-          {discount > 0 && (
-            <>
-              <s>{formatPrice(p.oldPrice!)}</s>
-              <em>−{discount}%</em>
-            </>
-          )}
         </div>
       </div>
 
@@ -202,18 +192,16 @@ export function Product({ id, onOpen }: { id: string; onOpen(id: string): void }
             <path d="M12 3v12M7 8l5-5 5 5M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5" />
           </svg>
         </button>
-        {external ? (
-          <button className="mb" onClick={buyExternal}>
-            Купить у автора
-          </button>
-        ) : p.purchased ? (
+        {p.purchased ? (
           <button className="mb" disabled={busy} onClick={resend}>
             Получить файлы
           </button>
         ) : (
-          <button className="mb" disabled={busy} onClick={buy}>
-            Купить за {formatPrice(p.price)}
-          </button>
+          siteUrl && (
+            <button className="mb" disabled={opening} onClick={() => openSite(siteUrl)}>
+              Подробнее на сайте
+            </button>
+          )
         )}
       </div>
 

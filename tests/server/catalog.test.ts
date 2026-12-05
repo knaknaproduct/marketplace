@@ -6,7 +6,7 @@ import { FakeBot, FakeMailer, signInitData } from '../helpers';
 const TOKEN = '123:abc';
 const NOW = 1_700_000_000;
 const DAY = 86_400;
-const DISCLAIMER = 'Площадка не несёт ответственности за товары авторов. Покупка и оплата — напрямую у автора.';
+const LIABILITY = 'Площадка не несёт ответственности за товары авторов.';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const SEC = id(900);
@@ -111,30 +111,26 @@ test('поиск q без учёта регистра по title и summary; п�
   expect((await get(`/products?q=${'я'.repeat(101)}`)).status).toBe(400);
 });
 
-test('фильтры, сортировки и страницы по 20', async () => {
+test('сортировка new и страницы по 20', async () => {
   const { repo, get } = await seeded();
   repo.seed({
     products: Array.from({ length: 25 }, (_, i) =>
       prod({ id: id(100 + i), sectionId: SEC2, price: 1000 + i, format: i % 2 ? 'audio' : 'pdf', createdAt: NOW - 2000 + i })),
   });
-  const p1 = await (await get(`/products?section=${SEC2}&sort=price_desc`)).json();
+  const p1 = await (await get(`/products?section=${SEC2}&sort=new`)).json();
   expect(p1.items).toHaveLength(20);
   expect(p1.items[0].id).toBe(id(124));
   expect(p1.next).toBe(20);
-  const p2 = await (await get(`/products?section=${SEC2}&sort=price_desc&offset=20`)).json();
+  const p2 = await (await get(`/products?section=${SEC2}&sort=new&offset=20`)).json();
   expect(p2.items).toHaveLength(5);
   expect(p2.next).toBeNull();
-  const asc = await (await get(`/products?section=${SEC2}&sort=price_asc`)).json();
-  expect(asc.items[0].id).toBe(id(100));
-  const nw = await (await get(`/products?section=${SEC2}&sort=new`)).json();
-  expect(nw.items[0].id).toBe(id(124));
-  const f = await (await get(`/products?section=${SEC2}&format=audio&minPrice=1003&maxPrice=1007`)).json();
-  expect(ids(f.items).sort()).toEqual([id(103), id(105), id(107)]);
+  const f = await (await get(`/products?section=${SEC2}&format=audio&sort=new`)).json();
+  expect(ids(f.items)).toEqual([id(123), id(121), id(119), id(117), id(115), id(113), id(111), id(109), id(107), id(105), id(103), id(101)]);
 });
 
 test('неверные параметры → 400 с русским сообщением', async () => {
   const { get } = await seeded();
-  for (const qs of ['sort=bogus', 'format=exe', 'minPrice=abc', 'maxPrice=-5', 'offset=-1', 'offset=1.5', 'section=zzz']) {
+  for (const qs of ['sort=bogus', 'sort=price_asc', 'sort=price_desc', 'format=exe', 'offset=-1', 'offset=1.5', 'section=zzz']) {
     const r = await get('/products?' + qs);
     expect(r.status, qs).toBe(400);
     expect((await r.json()).error).toMatch(/[а-яА-Я]/);
@@ -158,7 +154,7 @@ test('карточка: similar ≤ 6, без себя, сначала влад�
   expect(lone.similar).toEqual([]);
 });
 
-test('disclaimer у external, null у own; fileIds/discountPending не отдаются; автор, isFavorite, purchased; событие view', async () => {
+test('disclaimer у external (без слов об оплате), null у own; fileIds/discountPending не отдаются; автор, isFavorite, purchased; событие view', async () => {
   const { repo, get } = await seeded();
   repo.seed({
     favorites: [{ userId: 1, productId: id(3) }],
@@ -172,7 +168,7 @@ test('disclaimer у external, null у own; fileIds/discountPending не отда
   expect(raw).not.toContain('fileIds');
   expect(raw).not.toContain('discountPending');
   const e = JSON.parse(raw);
-  expect(e.disclaimer).toBe(DISCLAIMER);
+  expect(e.disclaimer).toBe(LIABILITY);
   expect(e.author).toEqual({ name: 'Автор11', contactUrl: 'https://t.me/a11' });
   expect(e.isFavorite).toBe(true);
   expect(e.purchased).toBe(true);

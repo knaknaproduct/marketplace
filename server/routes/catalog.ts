@@ -2,19 +2,24 @@ import type { Ctx } from '../auth';
 import type { Deps } from '../deps';
 import { bad, HttpError, json, UUID } from '../http';
 import type { ProductRow } from '../repo';
+import { userTag } from '../links';
 import { isVisible } from '../visibility';
 import type { Collection, Format, Product, Promotion, Section } from '../../shared/types';
 
-export const DISCLAIMER = 'Площадка не несёт ответственности за товары авторов. Покупка и оплата — напрямую у автора.';
+/** Для приложения: без слов о покупке и оплате, их там нет. */
+export const LIABILITY = 'Площадка не несёт ответственности за товары авторов.';
+/** Для сайта, где товар автора покупают у автора. */
+export const DISCLAIMER = `${LIABILITY} Покупка и оплата — напрямую у автора.`;
 
 const PAGE = 20;
 const FRESH = 10;
 const SIMILAR = 6;
 const FORMATS: Format[] = ['pdf', 'table', 'course', 'audio', 'bundle'];
-const SORTS = ['default', 'price_asc', 'price_desc', 'new'] as const;
+const SORTS = ['default', 'new'] as const;
 type Sort = (typeof SORTS)[number];
 
-export type ProductCard = Pick<Product, 'id' | 'title' | 'coverUrl' | 'price' | 'oldPrice' | 'format' | 'kind'> & {
+/** Карточка покупателя: цен нет, в приложении они не показываются. */
+export type ProductCard = Pick<Product, 'id' | 'title' | 'coverUrl' | 'format' | 'kind'> & {
   badge: 'own' | 'top' | null;
   /** Отображаемое имя автора; null у товаров владельца площадки. */
   author: string | null;
@@ -27,18 +32,36 @@ export type HomePage = {
   fresh: ProductCard[];
 };
 
-export type ProductPage = Product & {
+export type ProductPage = Omit<Product, 'price' | 'oldPrice' | 'buyUrl'> & {
   author: { name: string; contactUrl: string } | null;
   isFavorite: boolean;
   purchased: boolean;
   similar: ProductCard[];
   disclaimer: string | null;
+  /** Страница товара на сайте с меткой пользователя; null — ссылки не нужны или выключены. */
+  siteUrl: string | null;
 };
 
-/** Единственный путь от серверной строки к клиентскому товару: убирает fileIds и discountPending. */
+/** Товар для автора и админа: убирает fileIds и служебные поля скидок, цены остаются. */
 export function toPublicProduct(row: ProductRow): Product {
   const { fileIds: _f, discountPending: _d, discountCursor: _c, ...p } = row;
   return p;
+}
+
+/** Товар для покупателя: то же, но без цен и ссылки на оплату автора. */
+function toBuyerProduct(row: ProductRow): Omit<Product, 'price' | 'oldPrice' | 'buyUrl'> {
+  const { price: _p, oldPrice: _o, buyUrl: _b, ...p } = toPublicProduct(row);
+  return p;
+}
+
+/** Выключатель ссылок на сайт; сбой чтения не должен ронять страницу товара — считаем, что выключено. */
+async function siteLinksOn(deps: Deps): Promise<boolean> {
+  try {
+    return await deps.repo.getSiteLinks();
+  } catch (e) {
+    console.error('getSiteLinks failed', e);
+    return false;
+  }
 }
 
 /** user_id → имя автора для карточек. Имя косметическое: при сбое отдаём пустую карту (автор = null), выдача не падает. */
@@ -56,8 +79,6 @@ export const toCard = (p: ProductRow, topIds: Set<string>, names: Map<number, st
   id: p.id,
   title: p.title,
   coverUrl: p.coverUrl,
-  price: p.price,
-  oldPrice: p.oldPrice,
   format: p.format,
   kind: p.kind,
   badge: topIds.has(p.id) ? 'top' : p.authorId === null ? 'own' : null,
@@ -75,16 +96,7 @@ function sortDefault(list: ProductRow[], topIds: Set<string>): ProductRow[] {
 }
 
 function sortBy(list: ProductRow[], sort: Sort, topIds: Set<string>): ProductRow[] {
-  switch (sort) {
-    case 'price_asc':
-      return [...list].sort((a, b) => a.price - b.price || byNewest(a, b));
-    case 'price_desc':
-      return [...list].sort((a, b) => b.price - a.price || byNewest(a, b));
-    case 'new':
-      return [...list].sort(byNewest);
-    default:
-      return sortDefault(list, topIds);
-  }
+  return sort === 'new' ? [...list].sort(byNewest) : sortDefault(list, topIds);
 }
 
 export async function home(ctx: Ctx, deps: Deps): Promise<Response> {
@@ -135,13 +147,11 @@ export async function products(ctx: Ctx, deps: Deps, sp: URLSearchParams): Promi
   if (format !== undefined && !FORMATS.includes(format as Format)) throw bad('Некорректный формат');
   const sort = (sp.get('sort') || 'default') as Sort;
   if (!SORTS.includes(sort)) throw bad('Некорректная сортировка');
-  const minPrice = intParam(sp, 'minPrice');
-  const maxPrice = intParam(sp, 'maxPrice');
   const offset = intParam(sp, 'offset') ?? 0;
 
   const [list, promos] = await Promise.all([
     deps.repo.listVisibleProducts(
-      { sectionId: section, q: q || undefined, format: format as Format | undefined, minPrice, maxPrice },
+      { sectionId: section, q: q || undefined, format: format as Format | undefined },
       ctx.now,
     ),
     deps.repo.activePromotions(ctx.now),
@@ -160,7 +170,8 @@ export async function productPage(ctx: Ctx, deps: Deps, id: string): Promise<Res
   if (!row) throw new HttpError(404, 'Не найдено');
   const isOwnAuthor = row.authorId !== null && row.authorId === ctx.user.id;
   const author = row.authorId === null ? null : await deps.repo.getAuthor(row.authorId);
-  if (!isVisible(row, author, ctx.now) && !isOwnAuthor) throw new HttpError(404, 'Не найдено');
+  const visible = isVisible(row, author, ctx.now);
+  if (!visible && !isOwnAuthor) throw new HttpError(404, 'Не найдено');
 
   const [favorite, purchase, promos, sameSection] = await Promise.all([
     deps.repo.isFavorite(ctx.user.id, id),
@@ -183,13 +194,20 @@ export async function productPage(ctx: Ctx, deps: Deps, id: string): Promise<Res
   const names = await authorNamesOf(deps, similarRows);
   const similar = similarRows.map((p) => toCard(p, topIds, names));
 
+  // Ссылка нужна тому, кто ещё не купил и видит товар в каталоге; метка привязывает покупку на сайте к этому аккаунту.
+  const siteUrl =
+    deps.siteUrl && visible && purchase === null && (await siteLinksOn(deps))
+      ? `${deps.siteUrl}/p/${id}?u=${await userTag(deps.linkSecret, ctx.user.id, ctx.now)}`
+      : null;
+
   const body: ProductPage = {
-    ...toPublicProduct(row),
+    ...toBuyerProduct(row),
     author: author && { name: author.displayName, contactUrl: author.contactUrl },
     isFavorite: favorite,
     purchased: purchase !== null,
     similar,
-    disclaimer: row.kind === 'external' ? DISCLAIMER : null,
+    disclaimer: row.kind === 'external' ? LIABILITY : null,
+    siteUrl,
   };
   return json(200, body);
 }

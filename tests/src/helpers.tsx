@@ -43,10 +43,16 @@ export function cleanup() {
 }
 
 export const card = (over: Record<string, unknown> = {}) =>
-  ({ id: 'p1', title: 'Сон за 14 вечеров', coverUrl: null, price: 990, oldPrice: null, format: 'pdf', kind: 'own', badge: null, author: null, ...over }) as never;
+  ({ id: 'p1', title: 'Сон за 14 вечеров', coverUrl: null, format: 'pdf', kind: 'own', badge: null, author: null, ...over }) as never;
 
 export const page = (over: Record<string, unknown> = {}) => ({
   id: 'p1', authorId: null, sectionId: null, title: 'Сон за 14 вечеров', summary: 'Коротко', description: 'Подробно', coverUrl: null, previewUrls: [],
   price: 990, oldPrice: null, format: 'pdf', kind: 'own', buyUrl: null, status: 'published', createdAt: 1,
   author: null, isFavorite: false, purchased: false, similar: [], disclaimer: null, ...over,
 });
+
+/** Ответ GET /api/products/:id для покупателя: без цены и ссылки на оплату, с адресом страницы на сайте. */
+export const buyerPage = (over: Record<string, unknown> = {}) => {
+  const { price: _p, oldPrice: _o, buyUrl: _b, ...rest } = page();
+  return { ...rest, siteUrl: null, ...over };
+};

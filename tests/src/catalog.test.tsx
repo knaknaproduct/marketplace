@@ -25,16 +25,27 @@ test('Каталог: фильтры уходят в запрос, «Показ�
   expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('Формат'), { target: { value: 'course' } });
-  fireEvent.change(screen.getByLabelText('Сортировка'), { target: { value: 'price_asc' } });
-  fireEvent.change(screen.getByLabelText('Цена от'), { target: { value: '100' } });
+  fireEvent.change(screen.getByLabelText('Сортировка'), { target: { value: 'new' } });
   await waitFor(() => {
     const last = calls.filter((c) => c.path.startsWith('/api/products')).at(-1)!;
     const sp = new URL(last.path, 'http://x').searchParams;
     expect(sp.get('format')).toBe('course');
-    expect(sp.get('sort')).toBe('price_asc');
-    expect(sp.get('minPrice')).toBe('100');
+    expect(sp.get('sort')).toBe('new');
     expect(sp.has('offset')).toBe(false);
   });
+});
+
+test('Каталог: ни фильтра, ни сортировки по цене, на карточках нет ₽', async () => {
+  mockApi({
+    'GET /api/home': { banners: [], sections: SECTIONS, collections: [], fresh: [] },
+    'GET /api/products': { items: [card({ id: 'a', title: 'Первая страница' })], next: null },
+  });
+  const { container } = render(<Catalog onOpen={() => {}} />);
+  await screen.findByText('Первая страница');
+  expect(screen.queryByLabelText(/Цена/)).not.toBeInTheDocument();
+  const sorts = [...screen.getByLabelText('Сортировка').querySelectorAll('option')].map((o) => o.getAttribute('value'));
+  expect(sorts).toEqual(['default', 'new']);
+  expect(container.textContent).not.toMatch(/₽|Купить/);
 });
 
 test('Каталог раздела: sectionId в запросе, заголовок — название раздела', async () => {
@@ -65,6 +76,7 @@ test('Главная: баннер, раздел, подборка, новинк
   expect(screen.getByText('Для начинающих')).toBeInTheDocument();
   expect(screen.getByText('В подборке')).toBeInTheDocument();
   expect(screen.getByText('Реклама')).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/₽|Купить/);
   fireEvent.click(screen.getByRole('button', { name: /Дети/ }));
   expect(onSection).toHaveBeenCalledWith('s1');
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'сон' } });

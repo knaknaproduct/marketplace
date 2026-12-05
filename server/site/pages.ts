@@ -1,5 +1,6 @@
 // Страницы сайта: витрина, раздел, товар, документы и страницы ошибок.
-import type { Format, Payment } from '../../shared/types';
+import { FORMAT_LABEL } from '../../shared/formats';
+import type { Payment } from '../../shared/types';
 import type { Deps } from '../deps';
 import { UUID } from '../http';
 import { botStartUrl, parseUserTag } from '../links';
@@ -15,7 +16,6 @@ const COLLECTIONS = 6;
 const IN_COLLECTION = 6;
 const PAGE = 20;
 
-const FORMAT: Record<Format, string> = { pdf: 'PDF', table: 'Таблица', course: 'Мини-курс', audio: 'Аудио', bundle: 'Набор' };
 const SOON = 'Скоро в продаже';
 
 /** 1490 → «1 490 ₽»; в разметке цена стоит в элементе с запретом переноса (b, s, .nb). */
@@ -31,7 +31,7 @@ const oldPrice = (p: ProductRow) =>
 /** Только загруженные к нам картинки: чужие адреса не подключаем. */
 const isOurImage = (url: string | null): url is string => !!url && url.startsWith('/api/img/');
 
-const placeholder = (p: ProductRow) => html`<span class="ph">${FORMAT[p.format]}</span>`;
+const placeholder = (p: ProductRow) => html`<span class="ph">${FORMAT_LABEL[p.format]}</span>`;
 
 const card = (p: ProductRow) => html`<li><a class="card" href="/p/${p.id}"><span class="cv">${
   isOurImage(p.coverUrl) ? html`<img src="${p.coverUrl}" alt="" loading="lazy">` : placeholder(p)
@@ -147,7 +147,7 @@ export async function productPage(deps: Deps, now: number, rawId: string, tag: s
 <div class="side block">
 <h1>${p.title}</h1>
 ${p.summary && html`<p class="lead">${p.summary}</p>`}
-<ul class="tags" role="list"><li>${FORMAT[p.format]}</li>${author && html`<li>Автор: ${author.displayName}</li>`}</ul>
+<ul class="tags" role="list"><li>${FORMAT_LABEL[p.format]}</li>${author && html`<li>Автор: ${author.displayName}</li>`}</ul>
 ${(p.price > 0 || !own) && html`<p class="price"><b>${priceLabel(p)}</b>${old}${discount > 0 && html`<em>−${discount}%</em>`}</p>`}
 ${own
     ? buyForm(deps, p, user && { name: user.name, tag: tag! })

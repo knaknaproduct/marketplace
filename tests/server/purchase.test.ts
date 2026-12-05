@@ -1,9 +1,10 @@
 import { makeHandler } from '../../server/handler';
 import { MemoryRepo } from '../../server/repo.memory';
 import { applyPaid } from '../../server/payments';
+import { startPurchase } from '../../server/routes/billing';
 import type { Deps } from '../../server/deps';
 import { FakeBot, FakeMailer, signInitData } from '../helpers';
-import { author, DAY, id, NOW, prod, TOKEN } from './engagement-setup';
+import { id, NOW, prod, TOKEN } from './engagement-setup';
 
 const BUYER = 5;
 const ADMIN = 99;
@@ -27,17 +28,17 @@ function setup() {
 
 const orderOf = (url: string) => new URL(url).searchParams.get('order_id')!;
 
+/** Покупка, как её начинает сайт: ссылка на оплату или уже оплаченный платёж. */
 async function buy(s: ReturnType<typeof setup>, productId: string, userId = BUYER) {
-  const r = await s.call('POST', `/products/${productId}/buy`, userId);
-  return { status: r.status, body: (await r.json()) as { url?: string; error?: string } };
+  const r = await startPurchase(s.deps, userId, (await s.repo.getProduct(productId))!, NOW);
+  return 'url' in r ? { url: r.url } : { bought: r.bought };
 }
 
-test('buy → оплата → sendFiles с fileIds, GET /purchases delivered:true', async () => {
+test('покупка → оплата → sendFiles с fileIds, GET /purchases delivered:true', async () => {
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), title: 'Гайд', price: 500, fileIds: ['a', 'b'] })] });
-  const { status, body } = await buy(s, id(1));
-  expect(status).toBe(200);
-  expect(await s.pay(orderOf(body.url!))).toBe('applied');
+  const { url } = await buy(s, id(1));
+  expect(await s.pay(orderOf(url!))).toBe('applied');
   expect(s.bot.calls).toEqual([{ kind: 'files', chatId: BUYER, fileIds: ['a', 'b'], caption: 'Спасибо за покупку «Гайд»! Ваши файлы:' }]);
   const list = (await (await s.call('GET', '/purchases')).json()) as any[];
   expect(list).toHaveLength(1);
@@ -50,7 +51,7 @@ test('бот заблокирован → delivered:false, botBlocked; resend п
   s.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
   await s.repo.ensureUser({ id: BUYER, name: 'U', username: null, source: null });
   s.bot.result = 'blocked';
-  await s.pay(orderOf((await buy(s, id(1))).body.url!));
+  await s.pay(orderOf((await buy(s, id(1))).url!));
   expect(((await (await s.call('GET', '/purchases')).json()) as any[])[0].delivered).toBe(false);
   expect((await s.repo.getUser(BUYER))!.botBlocked).toBe(true);
 
@@ -64,31 +65,30 @@ test('resend, пока бот блокирован → delivered:false', async (
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
   s.bot.result = 'blocked';
-  await s.pay(orderOf((await buy(s, id(1))).body.url!));
+  await s.pay(orderOf((await buy(s, id(1))).url!));
   expect(await (await s.call('POST', `/purchases/${id(1)}/resend`)).json()).toEqual({ delivered: false });
 });
 
-test('товар скрыт после покупки: файлы выдаются, покупка видна, buy → 404', async () => {
+test('товар скрыт после покупки: файлы выдаются, покупка видна', async () => {
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
-  const { body } = await buy(s, id(1));
+  const { url } = await buy(s, id(1));
   await s.repo.updateProduct(null, id(1), { status: 'blocked' });
-  await s.pay(orderOf(body.url!));
+  await s.pay(orderOf(url!));
   expect(s.bot.calls).toHaveLength(1);
   expect(((await (await s.call('GET', '/purchases')).json()) as any[])).toHaveLength(1);
-  expect((await buy(s, id(1), 6)).status).toBe(404);
 });
 
 test('товар без файлов: не выдан, админам уведомление', async () => {
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), title: 'Пустой', price: 500 })] });
   const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const { body } = await buy(s, id(1));
+  const { url } = await buy(s, id(1));
   await s.repo.adminUpdateProduct(id(1), { fileIds: [] }); // файлы убрали после создания ссылки
-  await s.pay(orderOf(body.url!));
+  await s.pay(orderOf(url!));
   err.mockRestore();
   expect(s.bot.calls).toEqual([
-    { kind: 'message', chatId: ADMIN, text: `Оплачен товар без файлов: «Пустой», платёж ${orderOf(body.url!)}`, button: undefined },
+    { kind: 'message', chatId: ADMIN, text: `Оплачен товар без файлов: «Пустой», платёж ${orderOf(url!)}`, button: undefined },
   ]);
   expect(((await (await s.call('GET', '/purchases')).json()) as any[])[0].delivered).toBe(false);
 });
@@ -96,47 +96,30 @@ test('товар без файлов: не выдан, админам уведо
 test('товар удалён после оплаты: уведомление с refId, в списке покупок пропущен', async () => {
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
-  const { body } = await buy(s, id(1));
+  const { url } = await buy(s, id(1));
   await s.repo.deleteProduct(null, id(1));
   const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-  await s.pay(orderOf(body.url!));
+  await s.pay(orderOf(url!));
   err.mockRestore();
   expect((s.bot.calls[0] as any).text).toContain(`«${id(1)}»`);
   expect(await (await s.call('GET', '/purchases')).json()).toEqual([]);
 });
 
-test('buy: external → 400, бесплатный → 400, невидимый и неизвестный → 404, не-uuid → 404', async () => {
-  const s = setup();
-  s.repo.seed({
-    products: [
-      prod({ id: id(1), kind: 'external', buyUrl: 'https://t.me/a', authorId: 7 }),
-      prod({ id: id(2), price: 0 }),
-      prod({ id: id(3), status: 'draft' }),
-    ],
-  });
-  s.repo.upsertAuthor(author(7, NOW + DAY));
-  expect(await buy(s, id(1))).toEqual({ status: 400, body: { error: 'Этот товар покупается у автора' } });
-  expect(await buy(s, id(2))).toEqual({ status: 400, body: { error: 'Бесплатный товар — напишите нам' } });
-  expect((await buy(s, id(3))).status).toBe(404);
-  expect((await buy(s, id(9))).status).toBe(404);
-  expect((await buy(s, 'nope')).status).toBe(404);
-});
-
-test('buy: повторная покупка → 409 «Уже куплено»', async () => {
+test('повторная покупка: платёж уже оплачен, новой ссылки нет', async () => {
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
-  await s.pay(orderOf((await buy(s, id(1))).body.url!));
-  expect(await buy(s, id(1))).toEqual({ status: 409, body: { error: 'Уже куплено' } });
+  await s.pay(orderOf((await buy(s, id(1))).url!));
+  expect(await buy(s, id(1))).toEqual({ bought: expect.objectContaining({ kind: 'purchase', refId: id(1), status: 'paid', userId: BUYER }) });
 });
 
-test('buy: свежий pending переиспользуется, старый (>1ч) — нет', async () => {
+test('покупка: свежий pending переиспользуется, старый (>1ч) — нет', async () => {
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
-  const a = orderOf((await buy(s, id(1))).body.url!);
-  const b = orderOf((await buy(s, id(1))).body.url!);
+  const a = orderOf((await buy(s, id(1))).url!);
+  const b = orderOf((await buy(s, id(1))).url!);
   expect(b).toBe(a);
   // тот же товар, другой покупатель — своя ссылка
-  expect(orderOf((await buy(s, id(1), 6)).body.url!)).not.toBe(a);
+  expect(orderOf((await buy(s, id(1), 6)).url!)).not.toBe(a);
   // pending старше часа не подходит
   const s2 = setup();
   s2.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
@@ -157,8 +140,8 @@ test('resend без оплаты → 404; не-uuid → 404', async () => {
 test('GET /purchases: новые оплаченные первыми, pending не показываются, чужие не видны', async () => {
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 }), prod({ id: id(2), price: 500 }), prod({ id: id(3), price: 500 })] });
-  const o1 = orderOf((await buy(s, id(1))).body.url!);
-  const o2 = orderOf((await buy(s, id(2))).body.url!);
+  const o1 = orderOf((await buy(s, id(1))).url!);
+  const o2 = orderOf((await buy(s, id(2))).url!);
   await buy(s, id(3)); // pending
   await s.repo.markPaid(o1, 'x1', NOW - 100);
   await s.repo.markPaid(o2, 'x2', NOW - 10);
@@ -175,7 +158,7 @@ test('sendFiles бросает при оплате: оплата остаётс�
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), title: 'Гайд', price: 500 })] });
   const err = silent();
-  const o = orderOf((await buy(s, id(1))).body.url!);
+  const o = orderOf((await buy(s, id(1))).url!);
   s.bot.sendFiles = async () => { throw new Error('Telegram 400: wrong file_id'); };
   expect(await s.pay(o)).toBe('applied');
   expect(adminTexts(s)).toEqual([`Оплачено, выдача не удалась: «Гайд», платёж ${o}: Telegram 400: wrong file_id`]);
@@ -188,7 +171,7 @@ test('алерт админам обрезается до 4000 символов 
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), title: 'Гайд', price: 500 })] });
   const err = silent();
-  const o = orderOf((await buy(s, id(1))).body.url!);
+  const o = orderOf((await buy(s, id(1))).url!);
   s.bot.sendFiles = async () => { throw new Error('x'.repeat(10_000)); };
   await s.pay(o);
   const [t] = adminTexts(s);
@@ -201,8 +184,8 @@ test('resend: sendFiles бросает → 200 {delivered:false} и алерт; 
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 }), prod({ id: id(2), title: 'Пусто', price: 500 })] });
   const err = silent();
-  await s.pay(orderOf((await buy(s, id(1))).body.url!), 'a');
-  const url2 = (await buy(s, id(2))).body.url!;
+  await s.pay(orderOf((await buy(s, id(1))).url!), 'a');
+  const url2 = (await buy(s, id(2))).url!;
   await s.repo.adminUpdateProduct(id(2), { fileIds: [] });
   await s.pay(orderOf(url2), 'b');
   s.bot.calls.length = 0;
@@ -217,12 +200,12 @@ test('resend: sendFiles бросает → 200 {delivered:false} и алерт; 
   err.mockRestore();
 });
 
-test('buy: pending со старой ценой не переиспользуется', async () => {
+test('покупка: pending со старой ценой не переиспользуется', async () => {
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
-  const a = orderOf((await buy(s, id(1))).body.url!);
+  const a = orderOf((await buy(s, id(1))).url!);
   await s.repo.updateProduct(null, id(1), { price: 700 });
-  const b = (await buy(s, id(1))).body.url!;
+  const b = (await buy(s, id(1))).url!;
   expect(orderOf(b)).not.toBe(a);
   expect(new URL(b).searchParams.get('products[0][price]')).toBe('700');
 });
@@ -231,7 +214,7 @@ test('двойная оплата того же товара: вторая не 
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 })] });
   const err = silent();
-  const o1 = orderOf((await buy(s, id(1))).body.url!);
+  const o1 = orderOf((await buy(s, id(1))).url!);
   await s.pay(o1, 'a');
   // вторая pending — как если бы старая ссылка осталась открытой
   await s.repo.createPayment({ id: id(60), userId: BUYER, kind: 'purchase', refId: id(1), amount: 500, status: 'pending', prodamusId: null, paidAt: null, deliveredAt: null });
@@ -245,8 +228,8 @@ test('двойная оплата того же товара: вторая не 
 test('GET /purchases: товары одним запросом, без getProduct на каждую покупку', async () => {
   const s = setup();
   s.repo.seed({ products: [prod({ id: id(1), price: 500 }), prod({ id: id(2), price: 500 })] });
-  await s.pay(orderOf((await buy(s, id(1))).body.url!), 'a');
-  await s.pay(orderOf((await buy(s, id(2))).body.url!), 'b');
+  await s.pay(orderOf((await buy(s, id(1))).url!), 'a');
+  await s.pay(orderOf((await buy(s, id(2))).url!), 'b');
   const one = vi.spyOn(s.repo, 'getProduct');
   const many = vi.spyOn(s.repo, 'getProducts');
   expect(((await (await s.call('GET', '/purchases')).json()) as any[])).toHaveLength(2);

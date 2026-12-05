@@ -14,7 +14,7 @@ test('любой /api/admin/* не-админу → 403', async () => {
     ['POST', '/admin/products', {}], ['PATCH', `/admin/products/${id(1)}`, {}], ['POST', `/admin/products/${id(1)}/block`],
     ['POST', `/admin/products/${id(1)}/unblock`], ['GET', '/admin/reports?status=open'], ['POST', `/admin/reports/${id(1)}`, {}],
     ['POST', '/admin/promotions', {}], ['GET', '/admin/orders'], ['PATCH', `/admin/orders/${id(1)}`, {}],
-    ['GET', '/admin/summary'], ['GET', '/admin/broadcasts/count?segment=all'], ['POST', '/admin/broadcasts', {}], ['GET', '/admin/unknown'],
+    ['GET', '/admin/summary'], ['GET', '/admin/site-links'], ['PUT', '/admin/site-links', { on: false }], ['GET', '/admin/broadcasts/count?segment=all'], ['POST', '/admin/broadcasts', {}], ['GET', '/admin/unknown'],
   ];
   for (const [m, p, b] of cases) expect([m, p, (await s.call(m, p, NOT_ADMIN, b)).status]).toEqual([m, p, 403]);
 });
@@ -284,14 +284,6 @@ describe('публикация своего товара требует файл
     expect((await s.admin('PATCH', `/admin/products/${id(1)}`, { fileIds: [], status: 'draft' })).status).toBe(200);
     expect((await s.admin('PATCH', `/admin/products/${id(2)}`, { status: 'published' })).status).toBe(400);
     expect((await s.admin('PATCH', `/admin/products/${id(2)}`, { status: 'published', fileIds: ['x'] })).status).toBe(200);
-  });
-
-  test('buy: свой товар без файлов → 400 (защита, если он уже опубликован)', async () => {
-    const s = marketSetup();
-    s.repo.seed({ products: [prod({ id: id(1), fileIds: [] }), prod({ id: id(2) })] });
-    const r = await s.call('POST', `/products/${id(1)}/buy`, NOT_ADMIN);
-    expect([r.status, await errOf(r)]).toEqual([400, MSG]);
-    expect((await s.call('POST', `/products/${id(2)}/buy`, NOT_ADMIN)).status).toBe(200);
   });
 });
 

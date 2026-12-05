@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { HomePage } from '../../server/routes/catalog';
-import { ProductCard, formatPrice } from '../components/ProductCard';
+import { ProductCard } from '../components/ProductCard';
 import { ErrorBox, Loading } from '../components/Status';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
@@ -44,7 +44,6 @@ export function Home({ onOpen, onSection, onSearch }: Props) {
                   {b.coverUrl && <img src={b.coverUrl} alt="" />}
                   <span className="ad">Реклама</span>
                   <b>{b.title}</b>
-                  <span className="bp">{formatPrice(b.price)}</span>
                 </button>
               ))}
             </div>

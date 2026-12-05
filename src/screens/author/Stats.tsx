@@ -17,7 +17,7 @@ function Table({ days, titles }: { days: 7 | 30; titles: Map<string, string> }) 
           <span className="x">
             <b>{titles.get(s.productId) ?? 'Товар'}</b>
             <span className="sub">
-              Просмотры {s.views} · Переходы к покупке {s.buyClicks} · В избранном {s.favorites} · Поделились {s.shares}
+              Просмотры {s.views} · Переходы на сайт {s.buyClicks} · В избранном {s.favorites} · Поделились {s.shares}
             </span>
           </span>
         </div>

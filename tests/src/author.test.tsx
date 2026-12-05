@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AuthorHome } from '../../src/screens/author/AuthorHome';
 import { ProductForm } from '../../src/screens/author/ProductForm';
 import { Promotions } from '../../src/screens/author/Promotions';
+import { Stats } from '../../src/screens/author/Stats';
 import { Subscription } from '../../src/screens/author/Subscription';
 import { cleanup, ME, mockApi, mockTelegram, page } from './helpers';
 
@@ -154,4 +155,11 @@ test('«Назад»: из подэкрана кабинета — в кабин
   expect(result.current.route).toEqual({ tab: 'profile', screen: { name: 'author' } });
   act(() => result.current.back());
   expect(result.current.route).toEqual({ tab: 'profile' });
+});
+
+test('статистика: клики подписаны «Переходы на сайт»', async () => {
+  mockApi({ 'GET /api/author/stats': [{ productId: 'p1', views: 5, buyClicks: 3, favorites: 1, shares: 2 }] });
+  render(<Stats products={[page() as never]} />);
+  expect(await screen.findByText(/Переходы на сайт 3/)).toBeInTheDocument();
+  expect(screen.queryByText(/Переходы к покупке/)).not.toBeInTheDocument();
 });

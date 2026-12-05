@@ -4,15 +4,14 @@ import { ProductCard } from '../../src/components/ProductCard';
 import { TabBar } from '../../src/components/TabBar';
 import { cleanup, mockApi, mockTelegram, page } from './helpers';
 
-const product = { id: 'p1', title: 'Сон за 14 вечеров', coverUrl: null, price: 1290, oldPrice: 1790, format: 'pdf', kind: 'own', badge: 'top', author: 'Илья С.' } as const;
+const product = { id: 'p1', title: 'Сон за 14 вечеров', coverUrl: null, format: 'pdf', kind: 'own', badge: 'top', author: 'Илья С.' } as const;
 
-test('ProductCard: название, цена, скидка, бейдж, клик', () => {
+test('ProductCard: название, бейдж, клик; цены и скидки нет', () => {
   const onOpen = vi.fn();
   render(<ProductCard product={product} onOpen={onOpen} />);
   expect(screen.getByText('Сон за 14 вечеров')).toBeInTheDocument();
-  expect(screen.getByText('−28%')).toBeInTheDocument();
   expect(screen.getByText('Топ')).toBeInTheDocument();
-  expect(screen.getByText(/1\s290 ₽/)).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/₽|%/);
   fireEvent.click(screen.getByRole('button'));
   expect(onOpen).toHaveBeenCalledWith('p1');
 });
@@ -38,10 +37,10 @@ test('ProductCard: external без автора — только формат', 
   expect(screen.getByText('PDF')).toBeInTheDocument();
 });
 
-test('ProductCard row: бейдж и скидка не теряются, внутри button нет div', () => {
+test('ProductCard row: бейдж не теряется, цены нет, внутри button нет div', () => {
   const { container } = render(<ProductCard product={product} layout="row" onOpen={() => {}} />);
   expect(screen.getByText('Топ')).toBeInTheDocument();
-  expect(screen.getByText('−28%')).toBeInTheDocument();
+  expect(container.textContent).not.toMatch(/₽|%/);
   expect(screen.getByText('PDF · Илья С.')).toBeInTheDocument();
   expect(container.querySelector('button div')).toBeNull();
 });

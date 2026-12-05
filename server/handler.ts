@@ -5,7 +5,6 @@ import { addEvent, addReport, favorites, setFavorite } from './routes/engagement
 import { home, productPage, products } from './routes/catalog';
 import { authorRoute, serveImage } from './routes/author';
 import { me, purchases, resend, sourceOf } from './routes/me';
-import { buy } from './routes/billing';
 import { payWebhook, botWebhook } from './routes/webhooks';
 import { adminRoute } from './routes/admin';
 import { cronEndpoint } from './routes/cron';
@@ -48,7 +47,6 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
       if (req.method === 'GET' && path === 'home') return await home(ctx, deps);
       if (req.method === 'GET' && path === 'products') return await products(ctx, deps, new URL(req.url).searchParams);
       if (req.method === 'GET' && route[0] === 'products' && route.length === 2) return await productPage(ctx, deps, route[1]);
-      if (req.method === 'POST' && route[0] === 'products' && route.length === 3 && route[2] === 'buy') return await buy(ctx, deps, route[1]);
       if (req.method === 'GET' && path === 'purchases') return await purchases(ctx, deps);
       if (req.method === 'POST' && route[0] === 'purchases' && route.length === 3 && route[2] === 'resend') return await resend(ctx, deps, route[1]);
       if (route[0] === 'favorites') {

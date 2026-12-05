@@ -8,6 +8,7 @@ import { CatalogAdmin } from '../../src/screens/admin/CatalogAdmin';
 import { Orders } from '../../src/screens/admin/Orders';
 import { PromoLinks } from '../../src/screens/admin/PromoLinks';
 import { Reports } from '../../src/screens/admin/Reports';
+import { Summary } from '../../src/screens/admin/Summary';
 import { cleanup, ME, mockApi, mockTelegram, page } from './helpers';
 
 beforeEach(() => void mockTelegram());
@@ -251,4 +252,42 @@ test('«Назад»: из подэкрана админки — в админк
   expect(result.current.route).toEqual({ tab: 'profile', screen: { name: 'admin' } });
   act(() => result.current.back());
   expect(result.current.route).toEqual({ tab: 'profile' });
+});
+
+const SUMMARY = { revenue: { purchase: 0, subscription: 0, promotion: 0, service: 0 }, ownSales: [], newUsers: 0, newAuthors: 0 };
+
+test('сводка: переключатель «Ссылки на сайт» показывает адрес и сохраняет PUT { on }', async () => {
+  let on = true;
+  const { calls } = mockApi({
+    'GET /api/admin/summary': SUMMARY,
+    'GET /api/admin/site-links': () => ({ on, siteUrl: 'https://polka.test' }),
+    'PUT /api/admin/site-links': (init: RequestInit) => ({ on: (on = JSON.parse(String(init.body)).on), siteUrl: 'https://polka.test' }),
+  });
+  render(<Summary />);
+  const sw = await screen.findByRole('switch', { name: 'Ссылки на сайт' });
+  expect(sw).toBeChecked();
+  expect(screen.getByText('Выключите, если Telegram прислал предупреждение')).toBeInTheDocument();
+  expect(screen.getByText('https://polka.test')).toBeInTheDocument();
+  fireEvent.click(sw);
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Ссылки на сайт' })).not.toBeChecked());
+  expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ on: false });
+});
+
+test('сводка: сайта нет — «Сайт не настроен», переключатель недоступен', async () => {
+  mockApi({ 'GET /api/admin/summary': SUMMARY, 'GET /api/admin/site-links': { on: true, siteUrl: null } });
+  render(<Summary />);
+  expect(await screen.findByText('Сайт не настроен')).toBeInTheDocument();
+  expect(screen.getByRole('switch', { name: 'Ссылки на сайт' })).toBeDisabled();
+});
+
+test('сводка: ошибка сохранения показана рядом, переключатель остаётся прежним', async () => {
+  mockApi({
+    'GET /api/admin/summary': SUMMARY,
+    'GET /api/admin/site-links': { on: true, siteUrl: 'https://polka.test' },
+    'PUT /api/admin/site-links': { __status: 500, error: 'База недоступна' },
+  });
+  render(<Summary />);
+  fireEvent.click(await screen.findByRole('switch', { name: 'Ссылки на сайт' }));
+  expect(await screen.findByText('База недоступна')).toBeInTheDocument();
+  expect(screen.getByRole('switch', { name: 'Ссылки на сайт' })).toBeChecked();
 });

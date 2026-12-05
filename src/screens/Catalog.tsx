@@ -19,8 +19,6 @@ const FORMATS = [
 const SORTS = [
   ['default', 'По умолчанию'],
   ['new', 'Сначала новые'],
-  ['price_asc', 'Сначала дешёвые'],
-  ['price_desc', 'Сначала дорогие'],
 ];
 
 /** Каталог: вкладка (sectionId не задан, раздел выбирается чипами) или экран раздела. */
@@ -30,8 +28,6 @@ export function Catalog({ sectionId, initialQuery = '', onOpen }: Props) {
   const [q, setQ] = useState(initialQuery);
   const [debouncedQ, setDebouncedQ] = useState(initialQuery);
   const [format, setFormat] = useState('');
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
   const [sort, setSort] = useState('default');
 
   const [items, setItems] = useState<Card[]>([]);
@@ -55,8 +51,6 @@ export function Catalog({ sectionId, initialQuery = '', onOpen }: Props) {
     if (section) sp.set('section', section);
     if (debouncedQ) sp.set('q', debouncedQ);
     if (format) sp.set('format', format);
-    if (minPrice) sp.set('minPrice', minPrice);
-    if (maxPrice) sp.set('maxPrice', maxPrice);
     if (sort !== 'default') sp.set('sort', sort);
     if (offset) sp.set('offset', String(offset));
     return `/api/products?${sp}`;
@@ -81,7 +75,7 @@ export function Catalog({ sectionId, initialQuery = '', onOpen }: Props) {
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- query() собирается из перечисленных полей
-  }, [section, debouncedQ, format, minPrice, maxPrice, sort, tick]);
+  }, [section, debouncedQ, format, sort, tick]);
 
   async function loadMore() {
     if (next === null) return;
@@ -100,7 +94,6 @@ export function Catalog({ sectionId, initialQuery = '', onOpen }: Props) {
   }
 
   const title = sectionId ? (sections.find((s) => s.id === sectionId)?.title ?? 'Раздел') : 'Каталог';
-  const price = (v: string) => v.replace(/\D/g, '').slice(0, 9);
 
   return (
     <>
@@ -137,8 +130,6 @@ export function Catalog({ sectionId, initialQuery = '', onOpen }: Props) {
             </option>
           ))}
         </select>
-        <input aria-label="Цена от" inputMode="numeric" placeholder="Цена от" value={minPrice} onChange={(e) => setMinPrice(price(e.target.value))} />
-        <input aria-label="Цена до" inputMode="numeric" placeholder="Цена до" value={maxPrice} onChange={(e) => setMaxPrice(price(e.target.value))} />
       </div>
 
       {state === 'loading' && <Loading />}
