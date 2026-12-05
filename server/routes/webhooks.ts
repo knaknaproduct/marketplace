@@ -3,6 +3,7 @@ import type { Deps } from '../deps';
 import { alertAdmins, deliverAndAlert } from '../delivery';
 import { bad, HttpError, json, UUID } from '../http';
 import { purchaseLetter } from '../letters';
+import { looksLikeEmail } from '../mailer';
 import { emailHash } from '../links';
 import { applyPaid } from '../payments';
 import { parseBracketForm, verifyProdamus } from '../prodamus';
@@ -30,9 +31,6 @@ async function lost(deps: Deps, reason: string, f: Record<string, unknown>, extr
       `sum=${s(f.sum)} currency=${s(f.currency)} email=${maskEmail(s(f.customer_email))} phone=${maskPhone(s(f.customer_phone))}`,
   );
 }
-
-/** Похоже на адрес: одна «@», обе стороны непусты, без пробелов и переводов строк. Настоящая проверка — у почтового сервиса. */
-const looksLikeEmail = (e: string) => /^[^@\s]+@[^@\s]+$/.test(e);
 
 /** Письмо с доступом после оплаты. Никогда не бросает: оплата уже учтена, сбой письма — только алерт админам (без адреса). */
 async function sendAccessLetter(deps: Deps, payment: Payment, email: string): Promise<void> {

@@ -177,6 +177,7 @@ test('createPayment: pending с uuid, ссылка с order_id=id и ценой'
   expect(q.get('order_id')).toBe(payment.id);
   expect(q.get('products[0][price]')).toBe('490');
   expect(q.get('products[0][name]')).toBe('Шаблон');
+  expect(q.has('urlSuccess') || q.has('urlReturn')).toBe(false); // без siteUrl адресов возврата нет
 });
 
 const logged = () => (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0])).join('\n');

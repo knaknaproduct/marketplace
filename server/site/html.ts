@@ -89,6 +89,12 @@ h2{font-size:20px;font-weight:700;line-height:1.25;letter-spacing:-.01em;margin:
 .doc p+p{margin-top:8px}
 .msg{max-width:520px;margin:8vh auto;text-align:center}
 .msg .buy{display:inline-block;width:auto;margin-top:20px;padding-inline:28px}
+.msg .alt{display:block;width:fit-content;margin:16px auto 0;padding:6px 0}
+.msg form{margin-top:20px;text-align:left}
+.msg label{display:block;margin-bottom:6px;font-size:14px;color:var(--hint)}
+.msg input{display:block;width:100%;padding:13px 14px;border:1px solid var(--sep);border-radius:12px;background:var(--sec);color:var(--text);font:inherit}
+.msg .err{margin-top:8px;color:var(--danger);font-size:14px}
+.msg form .buy{display:block;width:100%}
 @media (min-width:640px){
 h1{font-size:36px}
 h2{font-size:22px}

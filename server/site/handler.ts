@@ -1,11 +1,14 @@
 // Маршруты сайта: страницы собирает сервер, приложение и /api/* сюда не попадают.
 import type { Deps } from '../deps';
+import { checkout, paid, restore } from './checkout';
 import { makePrivate, reply } from './html';
-import { errorPage, homePage, methodNotAllowedPage, notFoundPage, privacyPage, productPage, sectionPage, termsPage } from './pages';
+import { errorPage, homePage, methodNotAllowedPage, notFoundPage, privacyPage, productPage, restorePage, sectionPage, termsPage } from './pages';
 
 async function route(deps: Deps, req: Request): Promise<Response> {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return methodNotAllowedPage(deps);
   const { pathname, searchParams } = new URL(req.url);
+  if (req.method === 'POST' && pathname === '/checkout') return checkout(deps, req);
+  if (req.method === 'POST' && pathname === '/restore') return restore(deps, req);
+  if (req.method !== 'GET' && req.method !== 'HEAD') return methodNotAllowedPage(deps);
   const now = deps.now();
   if (pathname === '/') {
     const section = searchParams.get('section');
@@ -13,15 +16,17 @@ async function route(deps: Deps, req: Request): Promise<Response> {
   }
   if (pathname === '/terms') return termsPage(deps);
   if (pathname === '/privacy') return privacyPage(deps);
+  if (pathname === '/paid') return paid(deps, searchParams.get('c'));
+  if (pathname === '/restore') return restorePage(deps);
   const product = /^\/p\/([^/]+)$/.exec(pathname);
   if (product) return productPage(deps, now, product[1], searchParams.get('u'));
   return notFoundPage(deps);
 }
 
-/** Адрес с меткой пользователя (u) или кодом привязки (c): ответ закрыт всегда, даже если это 404 или метка не действует. */
+/** Адрес с меткой пользователя (u) или кодом привязки (c) и любой POST: ответ закрыт всегда, даже если это 404 или метка не действует. */
 const hasSecret = (req: Request) => {
   const q = new URL(req.url).searchParams;
-  return q.has('u') || q.has('c');
+  return req.method === 'POST' || q.has('u') || q.has('c');
 };
 
 export function makeSiteHandler(deps: Deps): (req: Request) => Promise<Response> {

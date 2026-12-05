@@ -1,8 +1,8 @@
 // Страницы сайта: витрина, раздел, товар, документы и страницы ошибок.
-import type { Format } from '../../shared/types';
+import type { Format, Payment } from '../../shared/types';
 import type { Deps } from '../deps';
 import { UUID } from '../http';
-import { parseUserTag } from '../links';
+import { botStartUrl, parseUserTag } from '../links';
 import type { ProductRow } from '../repo';
 import { byNewest, DISCLAIMER } from '../routes/catalog';
 import { isSellable } from '../sellable';
@@ -169,6 +169,64 @@ export const privacyPage = (deps: Deps) =>
 
 const message = (title: string, text: string) =>
   html`<div class="msg"><h1>${title}</h1><p class="lead">${text}</p><a class="buy" href="/">На главную</a></div>`;
+
+/** Страница с коротким сообщением и ссылкой на главную; статус и текст задаёт вызывающий. */
+export const messagePage = (deps: Deps, status: number, title: string, text: string) =>
+  page(deps, { title, status, body: message(title, text) });
+
+const TELEGRAM_BUTTON = (url: string) => html`<a class="buy" href="${url}" rel="noopener">Открыть в Telegram</a>`;
+
+/** Покупатель с меткой уже купил этот товар: повторной оплаты нет, только вход в бота. */
+export function alreadyBoughtPage(deps: Deps, code: string): Response {
+  return page(deps, {
+    title: 'Уже куплено',
+    private: true,
+    body: html`<div class="msg"><h1>Уже куплено</h1><p class="lead">Этот продукт уже есть у вас. Файлы лежат в чате с ботом.</p>${
+      TELEGRAM_BUTTON(botStartUrl(deps.appLink, code))}<a class="alt" href="/">На главную</a></div>`,
+  });
+}
+
+/** Куда Prodamus возвращает после оплаты: код привязки уже проверен. title — название товара, если он ещё есть. */
+export function paidPage(deps: Deps, payment: Payment, title: string | null, code: string): Response {
+  const paid = payment.status === 'paid';
+  const lead = payment.userId !== null
+    ? 'Файлы придут в чат с ботом.'
+    : paid
+      ? 'Откройте бота в Telegram: файлы придут в чат. Если вы указали почту, письмо с той же ссылкой придёт и туда.'
+      : 'Обычно это занимает меньше минуты, страница обновится сама. Когда оплата подтвердится, откройте бота в Telegram: файлы придут в чат.';
+  const head = paid ? 'Оплата прошла' : 'Ждём подтверждения';
+  return page(deps, {
+    title: head,
+    private: true,
+    refresh: paid ? undefined : 5,
+    body: html`<div class="msg"><h1>${head}</h1>${title && html`<p class="note">${title}</p>`}<p class="lead">${lead}</p>${
+      TELEGRAM_BUTTON(botStartUrl(deps.appLink, code))}<p class="note">Не пришли файлы? <a href="/restore">Восстановить доступ по почте</a></p><a class="alt" href="/">На главную</a></div>`,
+  });
+}
+
+/** Форма восстановления доступа. error — подсказка для неверного адреса; email возвращается в поле только при ошибке. */
+export function restorePage(deps: Deps, o: { error?: boolean; email?: string } = {}): Response {
+  return page(deps, {
+    title: 'Восстановить доступ',
+    status: o.error ? 400 : 200,
+    private: true,
+    body: html`<div class="msg"><h1>Восстановить доступ</h1><p class="lead">Укажите почту, на которую оплачивали покупку: мы отправим ссылки на файлы.</p>
+<form method="post" action="/restore">
+<label for="email">Почта</label>
+<input id="email" type="email" name="email" value="${o.email ?? ''}" autocomplete="email" required${o.error && html` aria-invalid="true" aria-describedby="err"`}>
+${o.error && html`<p class="err" id="err">Проверьте адрес почты</p>`}
+<button class="buy">Отправить письмо</button>
+</form><a class="alt" href="/">На главную</a></div>`,
+  });
+}
+
+/** Ответ на любой верный адрес: одинаков, есть покупки или нет, ушло письмо или нет. */
+export const restoreSentPage = (deps: Deps) =>
+  page(deps, {
+    title: 'Проверьте почту',
+    private: true,
+    body: html`<div class="msg"><h1>Проверьте почту</h1><p class="lead">Если такая покупка есть, письмо придёт в течение нескольких минут. Загляните и в папку «Спам».</p><a class="buy" href="/">На главную</a></div>`,
+  });
 
 export const notFoundPage = (deps: Deps) =>
   page(deps, { title: 'Страница не найдена', status: 404, body: message('Страница не найдена', 'Возможно, продукт сняли с продажи или в адресе ошибка.') });

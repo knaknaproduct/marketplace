@@ -74,6 +74,26 @@ test('paymentLink: signature = подпись вложенных данных и
   expect(b.signature).not.toBe(a.signature);
 });
 
+test('paymentLink с urlSuccess и urlReturn: подпись сходится по данным вместе с ними, без них полей нет', async () => {
+  const urlSuccess = 'https://polka.test/paid?c=c_abc';
+  const urlReturn = 'https://polka.test/p/1';
+  const q = new URL(await paymentLink(cfg, { orderId: 'o/1', title: 'A/B', price: 490, urlSuccess, urlReturn })).searchParams;
+  expect(q.get('urlSuccess')).toBe(urlSuccess);
+  expect(q.get('urlReturn')).toBe(urlReturn);
+  const signature = q.get('signature')!;
+  q.delete('signature');
+  expect(signature).toBe(
+    await signProdamus({ do: 'pay', order_id: 'o/1', products: [{ name: 'A/B', price: '490', quantity: '1' }], urlSuccess, urlReturn }, cfg.secret),
+  );
+  expect(await verifyProdamus(parseBracketForm(q), signature, cfg.secret)).toBe(true);
+  // подмена адреса возврата ломает подпись
+  q.set('urlSuccess', 'https://evil.test/');
+  expect(await verifyProdamus(parseBracketForm(q), signature, cfg.secret)).toBe(false);
+  const plain = new URL(await paymentLink(cfg, { orderId: 'o', title: 't', price: 1 })).searchParams;
+  expect(plain.has('urlSuccess')).toBe(false);
+  expect(plain.has('urlReturn')).toBe(false);
+});
+
 test('"/" и юникод в значениях: экранирование зафиксировано независимо посчитанной подписью', async () => {
   const f = { url: 'https://a.ru/b', name: 'Ёж/кот', products: [{ name: 'x/y' }] };
   expect(canonicalJson(f)).toBe('{"name":"Ёж\\/кот","products":[{"name":"x\\/y"}],"url":"https:\\/\\/a.ru\\/b"}');

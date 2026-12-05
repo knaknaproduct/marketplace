@@ -17,6 +17,9 @@ export interface Mailer {
   send(to: string, subject: string, text: string): Promise<void>;
 }
 
+/** Похоже на адрес: одна «@», обе стороны непусты, без пробелов и переводов строк. Настоящая проверка — у почтового сервиса. */
+export const looksLikeEmail = (e: string) => /^[^@\s]+@[^@\s]+$/.test(e);
+
 const SEND_URL = 'https://goapi.unisender.ru/ru/transactional/api/v1/email/send.json';
 const TIMEOUT_MS = 10_000;
 

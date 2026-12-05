@@ -27,12 +27,15 @@ function toQuery(v: unknown, prefix: string, out: string[]): string[] {
 /** Подписанная ссылка на оплату: подписываются вложенные данные (как в официальных примерах), затем плоский query + signature. */
 export async function paymentLink(
   cfg: { shopUrl: string; secret: string },
-  p: { orderId: string; title: string; price: number },
+  p: { orderId: string; title: string; price: number; urlSuccess?: string; urlReturn?: string },
 ): Promise<string> {
+  // urlSuccess — куда вернуть покупателя после оплаты, urlReturn — куда, если он передумал; оба входят в подпись.
   const data = {
     do: 'pay',
     order_id: p.orderId,
     products: [{ name: p.title, price: String(p.price), quantity: '1' }],
+    ...(p.urlSuccess && { urlSuccess: p.urlSuccess }),
+    ...(p.urlReturn && { urlReturn: p.urlReturn }),
   };
   const signature = await signProdamus(data, cfg.secret);
   const query = [...toQuery(data, '', []), `signature=${signature}`].join('&');

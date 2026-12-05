@@ -2,6 +2,7 @@ import type { Payment } from '../../shared/types';
 import type { Ctx } from '../auth';
 import type { Deps } from '../deps';
 import { HttpError, json, UUID } from '../http';
+import { claimCode } from '../links';
 import { paymentLink } from '../prodamus';
 import { isSellable } from '../sellable';
 import { isVisible } from '../visibility';
@@ -50,23 +51,39 @@ export async function buyPromotion(ctx: Ctx, deps: Deps, b: Record<string, unkno
   return json(200, { url });
 }
 
-const PENDING_REUSE_SEC = 3600;
+export const PENDING_REUSE_SEC = 3600;
 
-/** Создаёт pending-платёж и ссылку на оплату; её order_id вернётся в вебхуке как order_num. */
+/**
+ * Подписанная ссылка на оплату платежа. С заданным siteUrl покупателя вернут на /paid?c=<код привязки>,
+ * а при отказе — на returnPath сайта.
+ */
+export async function paymentUrl(deps: Deps, payment: Payment, title: string, returnPath?: string): Promise<string> {
+  const site = deps.siteUrl;
+  return paymentLink(deps.prodamus, {
+    orderId: payment.id,
+    title,
+    price: payment.amount,
+    ...(site && { urlSuccess: `${site}/paid?c=${await claimCode(deps.linkSecret, payment.id)}` }),
+    ...(site && returnPath && { urlReturn: `${site}${returnPath}` }),
+  });
+}
+
+/** Создаёт pending-платёж и ссылку на оплату; её order_id вернётся в вебхуке как order_num. userId null — оплата на сайте без Telegram. */
 export async function createPayment(
   deps: Deps,
-  userId: number,
+  userId: number | null,
   kind: Payment['kind'],
   refId: string,
   amount: number,
   title: string,
+  returnPath?: string,
 ): Promise<{ payment: Payment; url: string }> {
   if (!Number.isInteger(amount) || amount <= 0) throw new Error(`createPayment: bad amount ${amount}`);
   const payment: Payment = {
     id: crypto.randomUUID(), userId, kind, refId, amount, status: 'pending', prodamusId: null, paidAt: null, deliveredAt: null,
   };
   await deps.repo.createPayment(payment);
-  return { payment, url: await paymentLink(deps.prodamus, { orderId: payment.id, title, price: amount }) };
+  return { payment, url: await paymentUrl(deps, payment, title, returnPath) };
 }
 
 /** POST /api/author/subscription → { url } — оплата продления подписки автора (цена и срок из tariffs.sub). */
@@ -96,8 +113,7 @@ export async function buy(ctx: Ctx, deps: Deps, productId: string): Promise<Resp
   // Повторное нажатие не плодит pending-строки: отдаём новую подписанную ссылку на тот же платёж.
   const pending = await deps.repo.pendingPurchase(ctx.user.id, productId, ctx.now - PENDING_REUSE_SEC);
   if (pending && pending.amount === product.price) {
-    const url = await paymentLink(deps.prodamus, { orderId: pending.id, title: product.title, price: pending.amount });
-    return json(200, { url });
+    return json(200, { url: await paymentUrl(deps, pending, product.title) });
   }
   const { url } = await createPayment(deps, ctx.user.id, 'purchase', productId, product.price, product.title);
   return json(200, { url });
