@@ -2,8 +2,8 @@ import { runCron } from '../../server/cron';
 import { formatDateMsk } from '../../server/dates';
 import type { Button } from '../../server/bot';
 import type { Repo } from '../../server/repo';
-import { author, DAY, id, NOW, prod } from './engagement-setup';
-import { APP, marketSetup } from './market-setup';
+import { author, DAY, id, NOW } from './engagement-setup';
+import { marketSetup } from './market-setup';
 import { FakeBot } from '../helpers';
 
 /** Бот, у которого заданные получатели «заблокировали» бота. */
@@ -28,15 +28,12 @@ test('напоминание: один раз при двух запусках, 
   const s = setup();
   const until = NOW + 2 * DAY;
   await s.repo.upsertAuthor(author(7, null, until));
-  expect(await runCron(s.deps)).toEqual({ reminded: 1, expired: 0, discounts: 0, broadcast: 0 });
+  expect(await runCron(s.deps)).toEqual({ reminded: 1, expired: 0, broadcast: 0 });
   expect(s.bot.calls).toEqual([
-    {
-      kind: 'message', chatId: 7, text: `Подписка заканчивается ${formatDateMsk(until)}. Продлите в кабинете автора`,
-      button: { text: 'Открыть кабинет', url: APP },
-    },
+    { kind: 'message', chatId: 7, text: `Подписка заканчивается ${formatDateMsk(until)}. После этого товары скроются из каталога, но не удалятся.`, button: undefined },
   ]);
   expect((await s.repo.getAuthor(7))!.remindedFor).toBe(until);
-  expect(await runCron(s.deps)).toEqual({ reminded: 0, expired: 0, discounts: 0, broadcast: 0 });
+  expect(await runCron(s.deps)).toEqual({ reminded: 0, expired: 0, broadcast: 0 });
   expect(s.bot.calls).toHaveLength(1);
 
   const next = (await s.repo.extendAuthorPaid(7, 30, NOW))!; // продлили: activeUntil изменился
@@ -64,57 +61,14 @@ test('истечение: одно сообщение при повторных 
   const s = setup();
   const until = NOW - 3600;
   await s.repo.upsertAuthor(author(7, until, null));
-  expect(await runCron(s.deps)).toEqual({ reminded: 0, expired: 1, discounts: 0, broadcast: 0 });
+  expect(await runCron(s.deps)).toEqual({ reminded: 0, expired: 1, broadcast: 0 });
   expect(s.bot.calls).toEqual([
-    {
-      kind: 'message', chatId: 7,
-      text: 'Подписка закончилась: товары скрыты из каталога, но не удалены. Продлите — и они вернутся',
-      button: { text: 'Открыть кабинет', url: APP },
-    },
+    { kind: 'message', chatId: 7, text: 'Подписка закончилась: товары скрыты из каталога, но не удалены.', button: undefined },
   ]);
   expect((await s.repo.getAuthor(7))!.expiredNotifiedFor).toBe(until);
   await runCron(s.deps);
   await runCron(s.deps);
   expect(s.bot.calls).toHaveLength(1);
-});
-
-test('скидка: каждому добавившему ровно один раз, даже на двух запусках; курсор и сброс', async () => {
-  const s = setup();
-  const users = Array.from({ length: 30 }, (_, i) => 100 + i);
-  s.repo.seed({
-    products: [prod({ id: id(1), title: 'Бюджет', price: 200, oldPrice: 300, discountPending: true })],
-    favorites: users.map((userId) => ({ userId, productId: id(1) })),
-  });
-  expect(await runCron(s.deps)).toMatchObject({ discounts: 25 });
-  expect(await s.repo.getProduct(id(1))).toMatchObject({ discountPending: true, discountCursor: 124 });
-  expect(await runCron(s.deps)).toMatchObject({ discounts: 5 });
-  expect(await s.repo.getProduct(id(1))).toMatchObject({ discountPending: false, discountCursor: 0 });
-  expect(await runCron(s.deps)).toMatchObject({ discounts: 0 });
-  expect(sentTo(s.bot).sort((a, b) => a - b)).toEqual(users);
-  expect(texts(s.bot)[0]).toBe('Скидка на «Бюджет» из вашего избранного: 200 ₽ вместо 300 ₽');
-});
-
-test('скидка: невидимый товар не рассылается; botBlocked пропускаются; «blocked» помечает пользователя', async () => {
-  const s = setup();
-  const bot = s.bot as SelectiveBot;
-  await s.repo.upsertAuthor(author(7, NOW - DAY, NOW - 10)); // срок вышел
-  for (const u of [1, 2, 3]) await s.repo.ensureUser({ id: u, name: 'u', username: null, source: null });
-  await s.repo.setBotBlocked(1, true);
-  bot.blocked.add(2);
-  s.repo.seed({
-    products: [
-      prod({ id: id(1), title: 'Скрытый', authorId: 7, kind: 'external', price: 100, oldPrice: 150 }),
-      prod({ id: id(2), title: 'Виден', price: 100, oldPrice: 150 }),
-    ],
-    favorites: [1, 2, 3].flatMap((userId) => [{ userId, productId: id(1) }, { userId, productId: id(2) }]),
-  });
-  await runCron(s.deps);
-  const discount = bot.calls.flatMap((c) => (c.kind === 'message' && c.text.startsWith('Скидка') ? [c] : []));
-  expect(discount.map((c) => c.chatId).sort()).toEqual([2, 3]); // 1 пропущен, товар 1 невидим
-  expect(discount.every((c) => c.text.includes('«Виден»'))).toBe(true);
-  expect((await s.repo.getUser(2))!.botBlocked).toBe(true);
-  expect((await s.repo.getProduct(id(1)))!.discountPending).toBe(true); // ждёт возвращения автора
-  expect((await s.repo.getProduct(id(2)))!.discountPending).toBe(false);
 });
 
 test('рассылка 60 получателям — три запуска (25 + 25 + 10), каждому по разу, затем done', async () => {
@@ -160,21 +114,19 @@ test('рассылка по сегменту authors', async () => {
   expect(sentTo(s.bot)).toEqual([2]);
 });
 
-test('за запуск не больше 25 сообщений суммарно; порядок: напоминания → истечения → скидки → рассылки', async () => {
+test('за запуск не больше 25 сообщений суммарно; порядок: напоминания → истечения → рассылки', async () => {
   const s = setup();
   for (let n = 0; n < 10; n++) await s.repo.upsertAuthor(author(200 + n, null, NOW + DAY)); // напоминания
   for (let n = 0; n < 10; n++) await s.repo.upsertAuthor(author(300 + n, NOW - DAY, null)); // истечения
   for (let u = 1; u <= 30; u++) await s.repo.ensureUser({ id: u, name: 'u', username: null, source: null });
   s.repo.seed({
-    products: [prod({ id: id(1), title: 'Т', price: 1, oldPrice: 2 })],
-    favorites: Array.from({ length: 10 }, (_, i) => ({ userId: 400 + i, productId: id(1) })),
     broadcasts: [{ id: id(50), text: 'Р', segment: 'all', cursor: 0, status: 'running' }],
   });
   const r1 = await runCron(s.deps);
-  expect(r1).toEqual({ reminded: 10, expired: 10, discounts: 5, broadcast: 0 });
+  expect(r1).toEqual({ reminded: 10, expired: 10, broadcast: 5 });
   expect(s.bot.calls).toHaveLength(25);
   const r2 = await runCron(s.deps);
-  expect(r2).toEqual({ reminded: 0, expired: 0, discounts: 5, broadcast: 20 });
+  expect(r2).toEqual({ reminded: 0, expired: 0, broadcast: 25 });
   expect(s.bot.calls).toHaveLength(50);
 });
 
@@ -218,8 +170,6 @@ test('бюджет подзапросов: ≤ 50 всего на запуске
   for (let u = 1; u <= 30; u++) await s.repo.ensureUser({ id: u, name: 'u', username: null, source: null });
   (s.bot as SelectiveBot).blocked.add(1);
   s.repo.seed({
-    products: [prod({ id: id(1), title: 'Т', price: 1, oldPrice: 2 }), prod({ id: id(2), title: 'Т2', price: 1, oldPrice: 2, createdAt: NOW - 500 })],
-    favorites: [...[500, 501, 502].map((userId) => ({ userId, productId: id(1) })), ...[600, 601].map((userId) => ({ userId, productId: id(2) }))],
     broadcasts: [
       { id: id(50), text: 'Р', segment: 'all', cursor: 0, status: 'running' },
       { id: id(51), text: 'Р2', segment: 'all', cursor: 0, status: 'running' },
@@ -227,7 +177,7 @@ test('бюджет подзапросов: ≤ 50 всего на запуске
   });
   const { deps, count } = counted(s);
   const r = await runCron(deps);
-  expect(r.reminded + r.expired + r.discounts + r.broadcast).toBeGreaterThanOrEqual(24); // один blocked не считается
+  expect(r.reminded + r.expired + r.broadcast).toBeGreaterThanOrEqual(24); // один blocked не считается
   expect(count.bot).toBe(25);
   expect(count.repo + count.bot).toBeLessThanOrEqual(50);
 });
@@ -245,9 +195,9 @@ test('бюджет подзапросов: 100 авторов к напомин�
 test('пустой запуск — несколько запросов, без сообщений', async () => {
   const s = setup();
   const { deps, count } = counted(s);
-  expect(await runCron(deps)).toEqual({ reminded: 0, expired: 0, discounts: 0, broadcast: 0 });
+  expect(await runCron(deps)).toEqual({ reminded: 0, expired: 0, broadcast: 0 });
   expect(count.bot).toBe(0);
-  expect(count.repo).toBeLessThanOrEqual(6); // аренда + 4 чтения + снятие
+  expect(count.repo).toBeLessThanOrEqual(5); // аренда + 3 чтения + снятие
 });
 
 test('аренда: параллельный запуск ничего не шлёт и возвращает нули; занятая аренда держит до TTL', async () => {
@@ -259,7 +209,7 @@ test('аренда: параллельный запуск ничего не шл
 
   expect(await s.repo.tryCronLock(clock, 300)).not.toBeNull(); // «чужой» запуск держит аренду
   await s.repo.upsertAuthor(author(50, null, NOW + DAY));
-  expect(await runCron(s.deps)).toEqual({ reminded: 0, expired: 0, discounts: 0, broadcast: 0 });
+  expect(await runCron(s.deps)).toEqual({ reminded: 0, expired: 0, broadcast: 0 });
   expect(s.bot.calls).toHaveLength(3);
   clock = NOW + 301; // аренда истекла сама
   expect(await runCron(s.deps)).toMatchObject({ reminded: 1 });
@@ -277,29 +227,6 @@ test('аренда: просроченный запуск A не снимает 
   expect(await s.repo.tryCronLock(NOW + 302, 300)).not.toBeNull();
 });
 
-test('гонка скидки: автор снизил цену ещё раз посреди запуска — флаг не теряется, новая скидка уходит заново', async () => {
-  const s = setup();
-  s.repo.seed({
-    products: [prod({ id: id(1), title: 'Т', price: 200, oldPrice: 300 })],
-    favorites: [1, 2, 3].map((userId) => ({ userId, productId: id(1) })),
-  });
-  const orig = s.bot.sendMessage.bind(s.bot);
-  let lowered = false;
-  s.bot.sendMessage = async (...a) => {
-    if (!lowered) {
-      lowered = true;
-      await s.repo.adminUpdateProduct(id(1), { price: 150, discountPending: true, discountCursor: 0 });
-    }
-    return orig(...a);
-  };
-  expect(await runCron(s.deps)).toMatchObject({ discounts: 3 });
-  expect(await s.repo.getProduct(id(1))).toMatchObject({ price: 150, discountPending: true, discountCursor: 0 }); // запись пропущена
-
-  expect(await runCron(s.deps)).toMatchObject({ discounts: 3 });
-  expect(texts(s.bot).filter((t) => t.includes('150 ₽'))).toHaveLength(3);
-  expect(await s.repo.getProduct(id(1))).toMatchObject({ discountPending: false, discountCursor: 0 });
-});
-
 describe('POST /api/cron', () => {
   const post = (s: ReturnType<typeof setup>, headers: Record<string, string> = {}, method = 'POST') =>
     s.handle(new Request('http://x/api/cron', { method, headers }));
@@ -309,7 +236,7 @@ describe('POST /api/cron', () => {
     await s.repo.upsertAuthor(author(7, null, NOW + DAY));
     const r = await post(s, { 'x-cron-secret': 'topsecret' });
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ reminded: 1, expired: 0, discounts: 0, broadcast: 0 });
+    expect(await r.json()).toEqual({ reminded: 1, expired: 0, broadcast: 0 });
   });
 
   test('неверный или отсутствующий секрет → 401, ничего не отправляется', async () => {

@@ -32,6 +32,7 @@ export function Broadcast() {
   return (
     <form className="pform" noValidate onSubmit={(e) => { e.preventDefault(); void ask(); }}>
       <div className="block">
+        <p className="note">Не пишите цены и ссылки на сайт или оплату: за это Telegram может отключить бота</p>
         <label className="field"><span>Текст рассылки</span><textarea rows={5} maxLength={4000} value={text} onChange={(e) => { setText(e.target.value); setCount(null); }} /></label>
         <label className="field">
           <span>Получатели</span>

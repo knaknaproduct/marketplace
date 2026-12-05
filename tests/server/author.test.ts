@@ -253,7 +253,7 @@ describe('товары автора', () => {
     expect((await r.json()).buyUrl).toBe('https://t.me/');
   });
 
-  test('снижение цены у published ставит discountPending, повышение и draft — нет', async () => {
+  test('снижение цены discountPending не ставит ни у published, ни у draft', async () => {
     const { call, makeAuthor, repo } = setup();
     await makeAuthor(7);
     const base = { authorId: 7, kind: 'external' as const, buyUrl: 'https://t.me/x', discountPending: false, discountCursor: 0, price: 500 };
@@ -263,7 +263,7 @@ describe('товары автора', () => {
     await call('PATCH', `/author/products/${id(1)}`, 7, { price: 400 });
     await call('PATCH', `/author/products/${id(2)}`, 7, { price: 600 });
     await call('PATCH', `/author/products/${id(3)}`, 7, { price: 100 });
-    expect((await repo.getProduct(id(1)))!.discountPending).toBe(true);
+    expect((await repo.getProduct(id(1)))!.discountPending).toBe(false);
     expect((await repo.getProduct(id(2)))!.discountPending).toBe(false);
     expect((await repo.getProduct(id(3)))!.discountPending).toBe(false);
   });

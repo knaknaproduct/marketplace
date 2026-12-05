@@ -1,4 +1,5 @@
 import { applyPaid } from '../../server/payments';
+import { createPayment } from '../../server/routes/billing';
 import type { Service } from '../../shared/types';
 import { author, id, NOW } from './engagement-setup';
 import { ADMIN, marketSetup } from './market-setup';
@@ -13,45 +14,20 @@ async function seeded() {
   return s;
 }
 
-const order = async (s: Awaited<ReturnType<typeof seeded>>, body: unknown, uid = AUTHOR, user = {}) => s.call('POST', '/author/orders', uid, body, user);
+/** Заказ и платёж, как их создаст сайт (в приложении маршрутов заказа нет); имя и username — из профиля пользователя. */
+const order = async (s: Awaited<ReturnType<typeof seeded>>, comment: string, user: { first_name?: string; username?: string } = {}) => {
+  await s.repo.ensureUser({ id: AUTHOR, name: user.first_name ?? 'Аня', username: user.username ?? null, source: null });
+  const o = { id: crypto.randomUUID(), authorId: AUTHOR, serviceId: SVC.id, comment, status: 'pending_payment' as const, result: null, createdAt: NOW };
+  await s.repo.createOrder(o);
+  const { payment } = await createPayment(s.deps, AUTHOR, 'service', o.id, SVC.price, SVC.title);
+  return { order: o, payment };
+};
 
 async function paidOrder(s: Awaited<ReturnType<typeof seeded>>, user: { username?: string } = {}) {
-  const r = await order(s, { serviceId: SVC.id, comment: 'Нужен разбор обложки' }, AUTHOR, { first_name: 'Аня', ...user });
-  expect(r.status).toBe(200);
-  const { url } = (await r.json()) as { url: string };
-  const payId = new URL(url).searchParams.get('order_id')!;
-  expect(await applyPaid(s.deps, payId, 'pr-1', NOW)).toBe('applied');
-  return payId;
+  const { payment } = await order(s, 'Нужен разбор обложки', user);
+  expect(await applyPaid(s.deps, payment.id, 'pr-1', NOW)).toBe('applied');
+  return payment.id;
 }
-
-test('GET /api/services — только активные', async () => {
-  const s = await seeded();
-  const r = await s.call('GET', '/services', 5);
-  expect(r.status).toBe(200);
-  const list = (await r.json()) as Service[];
-  expect(list.map((x) => x.id).sort()).toEqual([SVC.id, id(502)].sort());
-});
-
-test('заказ → pending_payment + платёж refId=id заказа, сумма = цена услуги', async () => {
-  const s = await seeded();
-  const r = await order(s, { serviceId: SVC.id, comment: 'привет' });
-  const { url } = (await r.json()) as { url: string };
-  const pay = (await s.repo.getPayment(new URL(url).searchParams.get('order_id')!))!;
-  const [o] = await s.repo.listOrders(AUTHOR);
-  expect(o).toMatchObject({ authorId: AUTHOR, serviceId: SVC.id, comment: 'привет', status: 'pending_payment', result: null });
-  expect(pay).toMatchObject({ kind: 'service', refId: o.id, amount: 3000, userId: AUTHOR, status: 'pending' });
-});
-
-test('валидация: неактивная, несуществующая, не-uuid, цена 0, комментарий > 2000 → 400; не автор → 403', async () => {
-  const s = await seeded();
-  expect((await order(s, { serviceId: id(501), comment: '' })).status).toBe(400);
-  expect((await order(s, { serviceId: id(999), comment: '' })).status).toBe(400);
-  expect((await order(s, { serviceId: 'nope', comment: '' })).status).toBe(400);
-  expect((await order(s, { serviceId: id(502), comment: '' })).status).toBe(400);
-  expect((await order(s, { serviceId: SVC.id, comment: 'x'.repeat(2001) })).status).toBe(400);
-  expect((await order(s, { serviceId: SVC.id, comment: 'x'.repeat(2000) })).status).toBe(200);
-  expect((await order(s, { serviceId: SVC.id, comment: '' }, 8)).status).toBe(403);
-});
 
 test('оплата → paid, админу: услуга, имя, комментарий и кнопка tg://user?id без username', async () => {
   const s = await seeded();
@@ -83,16 +59,6 @@ test('оплата без заказа — обработчик бросает, 
   expect((s.bot.calls[0] as { text: string }).text).toContain('Оплачено, обработка не удалась: service');
 });
 
-test('GET /author/orders — заказы автора', async () => {
-  const s = await seeded();
-  await paidOrder(s);
-  const r = await s.call('GET', '/author/orders', AUTHOR);
-  const list = (await r.json()) as { status: string; serviceId: string }[];
-  expect(list).toHaveLength(1);
-  expect(list[0]).toMatchObject({ status: 'paid', serviceId: SVC.id });
-  expect(await (await s.call('GET', '/author/orders', 8)).status).toBe(403);
-});
-
 test('админ: done без result → 400; done с result → сообщение автору', async () => {
   const s = await seeded();
   await paidOrder(s);
@@ -115,9 +81,7 @@ test('админ: done без result → 400; done с result → сообщен�
 
 test('админ: неоплаченный заказ менять нельзя, несуществующий → 404, неверный статус → 400', async () => {
   const s = await seeded();
-  const r = await order(s, { serviceId: SVC.id, comment: '' });
-  expect(r.status).toBe(200);
-  const [o] = await s.repo.listOrders(AUTHOR);
+  const { order: o } = await order(s, '');
   expect((await s.admin('PATCH', `/admin/orders/${o.id}`, { status: 'in_work' })).status).toBe(400);
   expect((await s.admin('PATCH', `/admin/orders/${id(888)}`, { status: 'in_work' })).status).toBe(404);
   expect((await s.admin('PATCH', `/admin/orders/${o.id}`, { status: 'weird' })).status).toBe(400);

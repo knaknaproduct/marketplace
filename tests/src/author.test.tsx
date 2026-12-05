@@ -6,8 +6,7 @@ import { Stats } from '../../src/screens/author/Stats';
 import { Subscription } from '../../src/screens/author/Subscription';
 import { cleanup, ME, mockApi, mockTelegram, page } from './helpers';
 
-let tg: ReturnType<typeof mockTelegram>;
-beforeEach(() => void (tg = mockTelegram()));
+beforeEach(() => void mockTelegram());
 afterEach(cleanup);
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -65,7 +64,7 @@ test('админский режим: обложка грузится с &for=adm
   expect(calls[0].path).toBe('/api/author/images?type=cover&for=admin');
 });
 
-test('подписка: пробный период, активна, закончилась с кнопкой оплаты', async () => {
+test('подписка: срок и «Продление оформляет администратор площадки», без кнопок и цен', async () => {
   const day = 86_400;
   const { unmount } = render(<Subscription author={author({ trialUntil: now() + 5 * day })} />);
   expect(screen.getByText(/Пробный период до \d{2}\.\d{2}\.\d{4}/)).toBeInTheDocument();
@@ -74,30 +73,51 @@ test('подписка: пробный период, активна, закон�
   expect(screen.getByText(/Активна до \d{2}\.\d{2}\.\d{4}/)).toBeInTheDocument();
   u2.unmount();
 
-  const { calls } = mockApi({ 'POST /api/author/subscription': { url: 'https://pay.example/1' } });
-  render(<Subscription author={author({ paidUntil: now() - day })} />);
+  const { calls } = mockApi({});
+  const { container } = render(<Subscription author={author({ paidUntil: now() - day })} />);
   expect(screen.getByText('Закончилась — товары скрыты из каталога')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Оплатить подписку' }));
-  await waitFor(() => expect(tg.openLink).toHaveBeenCalledWith('https://pay.example/1'));
-  expect(calls[0].path).toBe('/api/author/subscription');
+  expect(screen.getByText('Продление оформляет администратор площадки')).toBeInTheDocument();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  expect(container.textContent).not.toMatch(/₽|Оплат|Продлить/);
+  expect(calls).toEqual([]);
 });
 
-test('продвижение: при freeFrom > now — «Свободно с <дата>», иначе «Свободно сейчас»; оплата открывает ссылку', async () => {
-  const future = now() + 10 * 86_400;
+test('продвижение: только уже купленное, с датами и статусом; без цен, предложений и кнопок покупки', async () => {
+  const pid = '22222222-2222-4222-8222-222222222222';
   const { calls } = mockApi({
-    'GET /api/author/promotions/offer': [
-      { type: 'top', title: 'Топ раздела', price: 500, days: 7, freeFrom: future },
-      { type: 'mailing', title: 'Рассылка', price: 300, days: 0, freeFrom: now() },
+    'GET /api/author/promotions': [
+      { id: 'a', productId: pid, type: 'top', startsAt: 1_700_000_000, endsAt: 1_700_600_000, paymentId: null },
+      { id: 'b', productId: pid, type: 'banner', startsAt: null, endsAt: null, paymentId: null },
     ],
-    'GET /api/author/promotions': [],
-    'POST /api/author/promotions': { url: 'https://pay.example/p' },
   });
-  render(<Promotions products={[page({ id: '22222222-2222-4222-8222-222222222222', status: 'published' }) as never]} />);
-  expect(await screen.findByText(/Свободно с \d{2}\.\d{2}\.\d{4}/)).toBeInTheDocument();
-  expect(screen.getByText(/Свободно сейчас/)).toBeInTheDocument();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Оплатить' })[0]);
-  await waitFor(() => expect(tg.openLink).toHaveBeenCalledWith('https://pay.example/p'));
-  expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ productId: '22222222-2222-4222-8222-222222222222', type: 'top' });
+  const { container } = render(<Promotions products={[page({ id: pid, title: 'Мой гайд', status: 'published' }) as never]} />);
+  expect(await screen.findByText('Топ раздела')).toBeInTheDocument();
+  expect(screen.getByText(/Мой гайд · \d{2}\.\d{2}\.\d{4} — \d{2}\.\d{2}\.\d{4}/)).toBeInTheDocument();
+  expect(screen.getByText(/Ожидает запуска/)).toBeInTheDocument();
+  expect(screen.getByText(/Завершено/)).toBeInTheDocument();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(container.textContent).not.toMatch(/₽|Оплат|Свободно/);
+  expect(calls.map((c) => c.path)).toEqual(['/api/author/promotions']);
+});
+
+test('продвижение: пока ничего нет — пустое состояние без предложений', async () => {
+  mockApi({ 'GET /api/author/promotions': [] });
+  render(<Promotions products={[page({ status: 'published' }) as never]} />);
+  expect(await screen.findByText('Продвижений пока нет')).toBeInTheDocument();
+});
+
+test('меню кабинета: нет «Услуги площадки», остались «Статистика» и «Продвижение»', async () => {
+  mockApi({
+    'GET /api/me': { ...ME, author: author({ paidUntil: now() + 86_400 }) },
+    'GET /api/author/products': [],
+    'GET /api/home': { banners: [], sections, collections: [], fresh: [] },
+  });
+  render(<AuthorHome />);
+  expect(await screen.findByText('Статистика')).toBeInTheDocument();
+  expect(screen.getByText('Продвижение')).toBeInTheDocument();
+  expect(screen.queryByText(/Услуги/)).not.toBeInTheDocument();
+  expect(screen.getByText('Продление оформляет администратор площадки')).toBeInTheDocument();
 });
 
 test('кабинет: не автор — форма «Стать автором»; ссылка не https — ошибка; автор — список товаров и статус подписки', async () => {

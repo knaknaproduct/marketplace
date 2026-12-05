@@ -1,6 +1,7 @@
 import { makeHandler } from '../../server/handler';
 import { MemoryRepo } from '../../server/repo.memory';
 import { applyPaid, handlers } from '../../server/payments';
+import { createPayment } from '../../server/routes/billing';
 import type { Deps } from '../../server/deps';
 import { FakeBot, FakeMailer, signInitData } from '../helpers';
 import { author, DAY, id, NOW, prod, TOKEN } from './engagement-setup';
@@ -21,14 +22,12 @@ function setup() {
       method,
       headers: { 'x-init-data': await signInitData(TOKEN, { id: userId, first_name: 'U' }, NOW) },
     }));
-  /** Подписка: запрос → платёж → вебхук. */
+  /** Подписка: платёж, как его создаст сайт, → вебхук. Маршрута в приложении нет. */
   const subscribe = async (userId = U) => {
-    const r = await call('POST', '/author/subscription', userId);
-    expect(r.status).toBe(200);
-    const { url } = (await r.json()) as { url: string };
-    const orderId = new URL(url).searchParams.get('order_id')!;
-    expect(await applyPaid(deps, orderId, 'pr-' + orderId, NOW)).toBe('applied');
-    return orderId;
+    const tariff = (await repo.getTariff('sub'))!;
+    const { payment } = await createPayment(deps, userId, 'subscription', String(userId), tariff.price, tariff.title);
+    expect(await applyPaid(deps, payment.id, 'pr-' + payment.id, NOW)).toBe('applied');
+    return payment.id;
   };
   return { repo, bot, deps, call, subscribe };
 }
@@ -56,12 +55,12 @@ test('trialUntil=now+10д, paidUntil=null → now+40д', async () => {
   expect(await paidUntilOf(s)).toBe(NOW + 40 * DAY);
 });
 
-test('цена и url из тарифа sub; сумма платежа 500', async () => {
+test('платёж подписки по тарифу sub: сумма 500, ссылка с order_id', async () => {
   const s = setup();
   await s.repo.upsertAuthor(author(U, null, null));
-  const r = await s.call('POST', '/author/subscription');
-  const { url } = (await r.json()) as { url: string };
-  const p = (await s.repo.getPayment(new URL(url).searchParams.get('order_id')!))!;
+  const { payment, url } = await createPayment(s.deps, U, 'subscription', String(U), 500, 'Подписка');
+  expect(new URL(url).searchParams.get('order_id')).toBe(payment.id);
+  const p = (await s.repo.getPayment(payment.id))!;
   expect(p).toMatchObject({ kind: 'subscription', refId: String(U), amount: 500, userId: U, status: 'pending' });
 });
 
@@ -84,11 +83,11 @@ test('товары истёкшего автора снова видны в /pro
   expect((await s.repo.getProduct(id(1)))!.status).toBe('published');
 });
 
-test('не-автор → 403, платёж не создан', async () => {
+test('в приложении подписку не оплатить: маршрута нет даже у автора, платёж не создаётся', async () => {
   const s = setup();
-  const r = await s.call('POST', '/author/subscription');
-  expect(r.status).toBe(403);
-  expect(await s.repo.getAuthor(U)).toBeNull();
+  await s.repo.upsertAuthor(author(U, null, null));
+  expect((await s.call('POST', '/author/subscription')).status).toBe(404);
+  expect(await s.repo.getPayment(crypto.randomUUID())).toBeNull();
 });
 
 test('повтор вебхука не продлевает второй раз', async () => {
@@ -122,8 +121,7 @@ test('сбой sendMessage автору не бросает из обработ�
 test('обработчик упал после оплаты (нет тарифа sub) → алерт админам, applyPaid applied', async () => {
   const s = setup();
   await s.repo.upsertAuthor(author(U, null, null));
-  const { url } = (await (await s.call('POST', '/author/subscription')).json()) as { url: string };
-  const orderId = new URL(url).searchParams.get('order_id')!;
+  const orderId = (await createPayment(s.deps, U, 'subscription', String(U), 500, 'Подписка автора')).payment.id;
   s.repo.setTariff({ code: 'sub', title: 'Подписка автора', price: 500, days: 0, slots: null });
   const err = vi.spyOn(console, 'error').mockImplementation(() => {});
   expect(await applyPaid(s.deps, orderId, 'pr1', NOW)).toBe('applied');
@@ -150,8 +148,7 @@ test('extendAuthorPaid бросает → алерт админам с текс�
 test('тариф изменили между ссылкой и оплатой → дни из тарифа на момент вебхука', async () => {
   const s = setup();
   await s.repo.upsertAuthor(author(U, null, null));
-  const { url } = (await (await s.call('POST', '/author/subscription')).json()) as { url: string };
-  const orderId = new URL(url).searchParams.get('order_id')!;
+  const orderId = (await createPayment(s.deps, U, 'subscription', String(U), 500, 'Подписка автора')).payment.id;
   s.repo.setTariff({ code: 'sub', title: 'Подписка автора', price: 500, days: 60, slots: null });
   await applyPaid(s.deps, orderId, 'pr1', NOW);
   expect(await paidUntilOf(s)).toBe(NOW + 60 * DAY);

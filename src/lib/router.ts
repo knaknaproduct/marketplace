@@ -4,7 +4,7 @@ import { tg } from './telegram';
 
 export type Tab = 'home' | 'catalog' | 'favorites' | 'purchases' | 'profile';
 /** Подэкран кабинета автора; edit — id товара. */
-export type AuthorView = 'new' | 'stats' | 'promo' | 'services' | { edit: string };
+export type AuthorView = 'new' | 'stats' | 'promo' | { edit: string };
 /** Подэкран админки. */
 export type AdminView = 'catalog' | 'reports' | 'tariffs' | 'promo' | 'orders' | 'broadcast' | 'summary';
 export type Screen =

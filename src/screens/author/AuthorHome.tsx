@@ -8,7 +8,6 @@ import { meErrorText, resetMe, useMe } from '../../lib/me';
 import { errorText, useLoad } from '../../lib/useLoad';
 import { linkError, ProductForm } from './ProductForm';
 import { Promotions } from './Promotions';
-import { Services } from './Services';
 import { Stats } from './Stats';
 import { Subscription } from './Subscription';
 
@@ -82,14 +81,13 @@ function Cabinet({ author, view, setView }: { author: AuthorProfile; view?: Auth
   if (view === 'new') return <ProductForm sections={sections} onSaved={toMain} onCancel={() => setView()} />;
   if (view === 'stats') return sub('Статистика', <Stats products={list} />);
   if (view === 'promo') return sub('Продвижение', <Promotions products={list} />);
-  if (view === 'services') return sub('Услуги площадки', <Services />);
 
   return (
     <>
       <h1 className="page-title">Кабинет автора</h1>
       <Subscription author={author} />
       <div className="list menu">
-        {([['stats', 'Статистика', 'Просмотры и переходы'], ['promo', 'Продвижение', 'Топ, баннер, рассылка'], ['services', 'Услуги площадки', 'Заказать работу']] as const).map(([v, t, s]) => (
+        {([['stats', 'Статистика', 'Просмотры и переходы'], ['promo', 'Продвижение', 'Ваши продвижения']] as const).map(([v, t, s]) => (
           <button key={v} className="li" onClick={() => setView(v)}>
             <span className="x"><b>{t}</b><span className="sub">{s}</span></span>
             <span className="chev" aria-hidden="true">›</span>

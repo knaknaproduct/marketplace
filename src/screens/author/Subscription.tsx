@@ -1,9 +1,5 @@
-import { useState } from 'react';
 import type { AuthorProfile } from '../../../shared/types';
 import { formatDateMsk } from '../../../server/dates';
-import { api } from '../../lib/api';
-import { tg } from '../../lib/telegram';
-import { errorText } from '../../lib/useLoad';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -14,38 +10,16 @@ export function subscriptionText(a: Pick<AuthorProfile, 'trialUntil' | 'paidUnti
   return { text: 'Закончилась — товары скрыты из каталога', active: false };
 }
 
+/** Только статус: в Telegram подписку не продаём, продление оформляет администратор. */
 export function Subscription({ author }: { author: AuthorProfile }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const { text, active } = subscriptionText(author);
-
-  async function pay() {
-    setBusy(true);
-    setError(null);
-    try {
-      const { url } = await api<{ url: string }>('/api/author/subscription', { method: 'POST' });
-      tg.openLink(url);
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="block">
       <b>Подписка</b>
       <p className={active ? 'note ok' : 'note err'} style={{ margin: '4px 0 0' }}>
         {text}
       </p>
-      <button className="mb sm" disabled={busy} onClick={pay}>
-        {active ? 'Продлить подписку' : 'Оплатить подписку'}
-      </button>
-      {error && (
-        <p className="note err" role="alert">
-          {error}
-        </p>
-      )}
+      <p className="note">Продление оформляет администратор площадки</p>
     </div>
   );
 }

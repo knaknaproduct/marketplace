@@ -179,10 +179,6 @@ async function patchOwnProduct(deps: Deps, req: Request, id: string): Promise<Re
   const patch: Partial<ProductRow> = Object.fromEntries(PRODUCT_INPUT_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, next[k]]));
   if (raw.fileIds !== undefined) patch.fileIds = parseFileIds(raw.fileIds);
   if (next.status === 'published' && (patch.fileIds ?? cur.fileIds).length === 0) throw bad('Для публикации своего товара нужны файлы');
-  if (next.price < cur.price && next.status === 'published') {
-    patch.discountPending = true;
-    patch.discountCursor = 0;
-  }
   const row = await deps.repo.adminUpdateProduct(id, nonEmpty(patch));
   if (!row) throw notFound();
   return json(200, toPublicProduct(row));

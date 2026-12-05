@@ -2,6 +2,7 @@ import { makeHandler } from '../../server/handler';
 import { MemoryRepo } from '../../server/repo.memory';
 import { applyPaid } from '../../server/payments';
 import { freeFrom } from '../../server/promotions';
+import { createPayment } from '../../server/routes/billing';
 import type { Deps } from '../../server/deps';
 import type { Promotion } from '../../shared/types';
 import { FakeBot, FakeMailer, signInitData } from '../helpers';
@@ -47,11 +48,13 @@ function setup() {
       promotions: ends.map((e, i) => promo(i, id(200 + i), type, starts, e)),
     });
   };
-  const buy = async (type: string, productId = MY) => {
-    const r = await call('POST', '/author/promotions', U, { productId, type });
-    if (r.status !== 200) return { status: r.status as number };
-    const { url } = (await r.json()) as { url: string };
-    return { status: 200, orderId: new URL(url).searchParams.get('order_id')! };
+  /** Продвижение и платёж, как их создаст сайт (в приложении покупки нет); тариф — из репозитория. */
+  const buy = async (type: Promotion['type'], productId = MY) => {
+    const tariff = (await repo.getTariff(type))!;
+    const promotionId = crypto.randomUUID();
+    const { payment } = await createPayment(deps, U, 'promotion', promotionId, tariff.price, `${tariff.title}: ${productId}`);
+    await repo.createPromotion({ id: promotionId, productId, type, startsAt: null, endsAt: null, paymentId: payment.id });
+    return { orderId: payment.id };
   };
   const pay = async (orderId: string) => applyPaid(deps, orderId, 'pr-' + orderId, state.now);
   return { repo, bot, deps, call, state, fill, promo, buy, pay };
@@ -110,51 +113,11 @@ describe('freeFrom', () => {
   });
 });
 
-describe('POST /author/promotions', () => {
-  test('чужой товар → 400', async () => {
-    const s = await ready();
-    expect((await s.buy('top', id(2))).status).toBe(400);
-  });
-
-  test('невидимый (черновик) товар → 400', async () => {
-    const s = await ready();
-    expect((await s.buy('top', id(3))).status).toBe(400);
-  });
-
-  test('несуществующий товар и неверный тип → 400', async () => {
-    const s = await ready();
-    expect((await s.buy('top', id(999))).status).toBe(400);
-    expect((await s.buy('vip')).status).toBe(400);
-  });
-
-  test('не автор → 403', async () => {
-    const s = setup();
-    expect((await s.buy('top')).status).toBe(403);
-  });
-
-  test('создаёт промо без окна и платёж по цене тарифа', async () => {
-    const s = await ready();
-    const r = await s.buy('top');
-    expect(r.status).toBe(200);
-    const p = (await s.repo.getPayment(r.orderId!))!;
-    expect(p).toMatchObject({ kind: 'promotion', amount: 700, userId: U, status: 'pending' });
-    const promo = (await s.repo.getPromotion(p.refId))!;
-    expect(promo).toMatchObject({ productId: MY, type: 'top', startsAt: null, endsAt: null, paymentId: p.id });
-  });
-
-  test('тариф с ценой 0 → ошибка, промо не создаётся', async () => {
-    const s = await ready();
-    s.repo.setTariff({ code: 'top', title: 'Топ', price: 0, days: 7, slots: 3 });
-    expect((await s.buy('top')).status).toBeGreaterThanOrEqual(400);
-    expect(await s.repo.hasPromotions(MY)).toBe(false);
-  });
-});
-
 describe('оплата', () => {
   test('свободный слот: окно now..now+7д, автору уходят даты', async () => {
     const s = await ready();
     const { orderId } = await s.buy('top');
-    expect(await s.pay(orderId!)).toBe('applied');
+    expect(await s.pay(orderId)).toBe('applied');
     const [promo] = await s.repo.listAuthorPromotions(U);
     expect(promo).toMatchObject({ startsAt: NOW, endsAt: NOW + 7 * DAY });
     expect(s.bot.calls.some((m) => m.kind === 'message' && m.chatId === U && /\d{2}\.\d{2}\.\d{4}/.test(m.text))).toBe(true);
@@ -164,7 +127,7 @@ describe('оплата', () => {
     const s = await ready();
     const { orderId } = await s.buy('top');
     s.fill([NOW + 5 * DAY, NOW + 2 * DAY, NOW + 3 * DAY]);
-    await s.pay(orderId!);
+    await s.pay(orderId);
     const [promo] = await s.repo.listAuthorPromotions(U);
     expect(promo).toMatchObject({ startsAt: NOW + 2 * DAY, endsAt: NOW + 9 * DAY });
   });
@@ -172,7 +135,7 @@ describe('оплата', () => {
   test('повторный вызов обработчика идемпотентен', async () => {
     const s = await ready();
     const { orderId } = await s.buy('top');
-    await s.pay(orderId!);
+    await s.pay(orderId);
     const payment = (await s.repo.getPayment(orderId!))!;
     s.state.now = NOW + DAY;
     const { handlers } = await import('../../server/payments');
@@ -184,7 +147,7 @@ describe('оплата', () => {
   test('mailing: окно now..now, админам «Оплачен пост в рассылке»', async () => {
     const s = await ready();
     const { orderId } = await s.buy('mailing');
-    await s.pay(orderId!);
+    await s.pay(orderId);
     const [promo] = await s.repo.listAuthorPromotions(U);
     expect(promo).toMatchObject({ type: 'mailing', startsAt: NOW, endsAt: NOW });
     expect(s.bot.calls).toContainEqual(expect.objectContaining({ kind: 'message', chatId: ADMIN, text: 'Оплачен пост в рассылке: «Мой товар»' }));
@@ -214,15 +177,6 @@ describe('оплата', () => {
     expect(b).toEqual({ startsAt: NOW + 4 * DAY, endsAt: NOW + 11 * DAY });
     expect(await s.repo.assignPromotionWindow(id(401), 'top', SEC, 7, 3, NOW)).toBeNull();
   });
-
-  test('slots<1: offer не предлагает вид, POST → 400', async () => {
-    const s = await ready();
-    s.repo.setTariff({ code: 'top', title: 'Топ раздела', price: 700, days: 7, slots: 0 });
-    const r = await s.call('GET', `/author/promotions/offer?productId=${MY}`);
-    expect(((await r.json()) as { type: string }[]).map((o) => o.type)).toEqual(['banner', 'mailing']);
-    expect((await s.buy('top')).status).toBe(400);
-    expect(await s.repo.hasPromotions(MY)).toBe(false);
-  });
 });
 
 describe('влияние на каталог', () => {
@@ -236,7 +190,7 @@ describe('влияние на каталог', () => {
     const s = await ready();
     s.repo.seed({ products: [prod({ id: id(5), authorId: null, sectionId: SEC, createdAt: NOW - 1 })] });
     const { orderId } = await s.buy('top');
-    await s.pay(orderId!);
+    await s.pay(orderId);
     const items = await ids(s);
     expect(items[0]).toMatchObject({ id: MY, badge: 'top' });
 
@@ -252,29 +206,12 @@ describe('влияние на каталог', () => {
   });
 });
 
-describe('GET offer и список', () => {
-  test('offer по top/banner/mailing с freeFrom', async () => {
-    const s = await ready();
-    s.fill([NOW + 5 * DAY, NOW + 2 * DAY, NOW + 3 * DAY]);
-    const r = await s.call('GET', `/author/promotions/offer?productId=${MY}`);
-    expect(r.status).toBe(200);
-    expect(await r.json()).toEqual([
-      { type: 'top', title: 'Топ раздела', price: 700, days: 7, freeFrom: NOW + 2 * DAY },
-      { type: 'banner', title: 'Баннер', price: 1500, days: 7, freeFrom: NOW },
-      { type: 'mailing', title: 'Рассылка', price: 1000, days: 0, freeFrom: NOW },
-    ]);
-  });
-
-  test('offer чужого товара → 400', async () => {
-    const s = await ready();
-    expect((await s.call('GET', `/author/promotions/offer?productId=${id(2)}`)).status).toBe(400);
-  });
-
-  test('GET /author/promotions — только свои', async () => {
+describe('GET /author/promotions', () => {
+  test('только свои', async () => {
     const s = await ready();
     s.fill([NOW + 5 * DAY]);
     const { orderId } = await s.buy('top');
-    await s.pay(orderId!);
+    await s.pay(orderId);
     const r = await s.call('GET', '/author/promotions');
     const list = (await r.json()) as Promotion[];
     expect(list).toHaveLength(1);

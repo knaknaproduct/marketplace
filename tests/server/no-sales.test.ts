@@ -1,4 +1,6 @@
 // Приложение покупателя не показывает цен и ссылок на оплату; адрес сайта есть только в siteUrl страницы товара.
+import { runCron } from '../../server/cron';
+import { formatDateMsk } from '../../server/dates';
 import { parseUserTag } from '../../server/links';
 import type { Payment } from '../../shared/types';
 import { author, DAY, id, NOW, prod } from './engagement-setup';
@@ -131,5 +133,55 @@ describe('GET/PUT /admin/site-links', () => {
     const s = shop();
     expect((await s.admin('POST', '/admin/site-links', { on: true })).status).toBe(404);
     expect((await s.admin('GET', '/admin/site-links/x')).status).toBe(404);
+  });
+});
+
+describe('кабинет автора и крон без продаж', () => {
+  const AUTHOR = 11;
+  test.each([
+    ['POST', '/author/subscription'], ['POST', '/author/promotions'], ['GET', '/author/promotions/offer'],
+    ['POST', '/author/orders'], ['GET', '/author/orders'], ['GET', '/services'],
+  ])('%s %s → 404', async (m, p) => {
+    const s = shop();
+    expect((await s.call(m, p, AUTHOR, m === 'POST' ? {} : undefined)).status).toBe(404);
+  });
+
+  test('свои продвижения автору по-прежнему отдаются', async () => {
+    expect((await shop().call('GET', '/author/promotions', AUTHOR)).status).toBe(200);
+  });
+
+  test('крон: напоминание автору без призыва оплатить и без кнопки', async () => {
+    const s = marketSetup();
+    const until = NOW + DAY;
+    await s.repo.upsertAuthor(author(21, null, until));
+    await runCron(s.deps);
+    expect(s.bot.calls).toEqual([
+      { kind: 'message', chatId: 21, text: `Подписка заканчивается ${formatDateMsk(until)}. После этого товары скроются из каталога, но не удалятся.`, button: undefined },
+    ]);
+  });
+
+  test('крон: окончание подписки без призыва оплатить и без кнопки', async () => {
+    const s = marketSetup();
+    await s.repo.upsertAuthor(author(21, NOW - 3600, null));
+    await runCron(s.deps);
+    expect(s.bot.calls).toEqual([
+      { kind: 'message', chatId: 21, text: 'Подписка закончилась: товары скрыты из каталога, но не удалены.', button: undefined },
+    ]);
+  });
+
+  test('крон: о скидке на избранное не пишем', async () => {
+    const s = marketSetup();
+    s.repo.seed({ products: [prod({ id: id(5), price: 200, oldPrice: 300, discountPending: true })], favorites: [{ userId: BUYER, productId: id(5) }] });
+    await runCron(s.deps);
+    expect(s.bot.calls).toEqual([]);
+  });
+
+  test('снижение цены автором и админом не ставит discountPending', async () => {
+    const s = shop();
+    s.repo.seed({ products: [prod({ id: id(6), authorId: 11, kind: 'external', buyUrl: 'https://t.me/x', price: 500, oldPrice: null, discountPending: false }), prod({ id: id(7), price: 500, oldPrice: null, discountPending: false })] });
+    expect((await s.call('PATCH', `/author/products/${id(6)}`, AUTHOR, { price: 400 })).status).toBe(200);
+    expect((await s.admin('PATCH', `/admin/products/${id(7)}`, { price: 400 })).status).toBe(200);
+    expect((await s.repo.getProduct(id(6)))!.discountPending).toBe(false);
+    expect((await s.repo.getProduct(id(7)))!.discountPending).toBe(false);
   });
 });

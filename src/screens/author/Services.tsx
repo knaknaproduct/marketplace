@@ -1,3 +1,5 @@
+// Экран не подключён с этапа 1: заказ услуг и оплата ушли с площадки в Telegram, маршрутов API для него больше нет.
+// Файл оставлен, пока владелец не разрешит удаление.
 import { useState } from 'react';
 import type { Order, Service } from '../../../shared/types';
 import { formatDateMsk } from '../../../server/dates';

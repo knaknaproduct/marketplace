@@ -108,7 +108,7 @@ test('создание своего товара: валидация и карт
   expect((await s.admin('POST', '/admin/products', { ...validOwn, buyUrl: null })).status).toBe(200);
 });
 
-test('PATCH своего товара: правит и заблокированный, снижение цены ставит discountPending и сбрасывает курсор; чужой → 400', async () => {
+test('PATCH своего товара: правит и заблокированный, снижение цены discountPending не ставит и курсор не трогает; чужой → 400', async () => {
   const s = marketSetup();
   await s.repo.upsertAuthor(author(7, NOW + DAY));
   s.repo.seed({ products: [
@@ -118,7 +118,7 @@ test('PATCH своего товара: правит и заблокирован�
   ] });
   const r = await s.admin('PATCH', `/admin/products/${id(1)}`, { price: 300, fileIds: ['n1'] });
   expect(r.status).toBe(200);
-  expect(await s.repo.getProduct(id(1))).toMatchObject({ price: 300, fileIds: ['n1'], discountPending: true, discountCursor: 0 });
+  expect(await s.repo.getProduct(id(1))).toMatchObject({ price: 300, fileIds: ['n1'], discountPending: false, discountCursor: 5 });
   expect((await s.admin('PATCH', `/admin/products/${id(2)}`, { title: 'Новое имя' })).status).toBe(200);
   expect((await s.repo.getProduct(id(2)))!.title).toBe('Новое имя');
   expect((await s.admin('PATCH', `/admin/products/${id(2)}`, { status: 'published' })).status).toBe(400);

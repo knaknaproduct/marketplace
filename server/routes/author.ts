@@ -2,8 +2,6 @@ import type { Ctx } from '../auth';
 import type { Deps } from '../deps';
 import { bad, body, HttpError, json, str, UUID } from '../http';
 import type { ProductRow } from '../repo';
-import { buyPromotion, promotionOffer, subscribe } from './billing';
-import { listAuthorOrders, orderService } from './services';
 import { toPublicProduct } from './catalog';
 import { toAuthorProfile } from './me';
 import { httpsUrl, parseProductInput, PRODUCT_INPUT_KEYS as INPUT_KEYS, type ProductInput } from './author.validate';
@@ -116,10 +114,6 @@ async function patchProduct(ctx: Ctx, deps: Deps, req: Request, id: string): Pro
   const next = parseProductInput(raw, base, await sectionIds(deps), ctx.user.id);
   // Пишем только присланные ключи: остальное могло измениться после чтения снимка.
   const patch: Partial<ProductRow> = Object.fromEntries(INPUT_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, next[k]]));
-  if (next.price < cur.price && next.status === 'published') {
-    patch.discountPending = true;
-    patch.discountCursor = 0; // новая скидка — рассылка с начала
-  }
   const row = await deps.repo.updateProduct(ctx.user.id, id, patch);
   if (!row) {
     // Защищённый апдейт не трогает заблокированные строки: различаем «заблокировали между чтением и записью» и «нет».
@@ -159,21 +153,13 @@ export async function authorRoute(ctx: Ctx, deps: Deps, req: Request, route: str
   if (route.length === 2 && a === 'images' && m === 'POST') return uploadImage(ctx, deps, req);
 
   const known =
-    (route.length === 2 && ((a === 'products' && (m === 'GET' || m === 'POST')) || (a === 'stats' && m === 'GET') || (a === 'subscription' && m === 'POST'))) ||
-    (route.length === 2 && a === 'orders' && (m === 'GET' || m === 'POST')) ||
-    (route.length === 2 && a === 'promotions' && (m === 'GET' || m === 'POST')) ||
-    (route.length === 3 && a === 'promotions' && id === 'offer' && m === 'GET') ||
+    (route.length === 2 && ((a === 'products' && (m === 'GET' || m === 'POST')) || (a === 'stats' && m === 'GET'))) ||
+    (route.length === 2 && a === 'promotions' && m === 'GET') ||
     (route.length === 3 && a === 'products' && (m === 'PATCH' || m === 'DELETE'));
   if (!known) throw notFound();
   if (!(await deps.repo.getAuthor(ctx.user.id))) throw new HttpError(403, 'Сначала станьте автором');
 
-  if (a === 'subscription') return subscribe(ctx, deps);
-  if (a === 'orders') return m === 'POST' ? orderService(ctx, deps, await body(req)) : listAuthorOrders(ctx, deps);
-  if (a === 'promotions') {
-    if (id === 'offer') return promotionOffer(ctx, deps, new URL(req.url).searchParams);
-    if (m === 'POST') return buyPromotion(ctx, deps, await body(req));
-    return json(200, await deps.repo.listAuthorPromotions(ctx.user.id));
-  }
+  if (a === 'promotions') return json(200, await deps.repo.listAuthorPromotions(ctx.user.id));
   if (a === 'stats') return stats(ctx, deps, new URL(req.url).searchParams);
   if (route.length === 2) {
     if (m === 'POST') return createProduct(ctx, deps, req);

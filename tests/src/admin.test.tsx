@@ -121,6 +121,13 @@ test('рассылка: перед отправкой спрашивает по�
   expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ text: 'Привет', segment: 'authors' });
 });
 
+test('рассылка: над полем текста — предупреждение про цены и ссылки', () => {
+  mockApi({});
+  render(<Broadcast />);
+  const warn = screen.getByText('Не пишите цены и ссылки на сайт или оплату: за это Telegram может отключить бота');
+  expect(warn.compareDocumentPosition(screen.getByLabelText('Текст рассылки')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 test('рассылка: 0 получателей — отправить нельзя', async () => {
   mockApi({ 'GET /api/admin/broadcasts/count': { count: 0 } });
   render(<Broadcast />);
