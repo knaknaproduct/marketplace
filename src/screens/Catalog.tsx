@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HomePage, ProductCard as Card } from '../../server/routes/catalog';
+import { FORMAT_LABEL } from '../../shared/formats';
 import { ProductCard } from '../components/ProductCard';
 import { Empty, ErrorBox, Loading } from '../components/Status';
 import { api } from '../lib/api';
@@ -8,14 +9,7 @@ import { errorText } from '../lib/useLoad';
 type Props = { sectionId?: string; initialQuery?: string; onOpen(id: string): void };
 type Page = { items: Card[]; next: number | null };
 
-const FORMATS = [
-  ['', 'Любой формат'],
-  ['pdf', 'PDF'],
-  ['table', 'Таблица'],
-  ['course', 'Мини-курс'],
-  ['audio', 'Аудио'],
-  ['bundle', 'Набор'],
-];
+const FORMATS = [['', 'Любой формат'], ...Object.entries(FORMAT_LABEL)];
 const SORTS = [
   ['default', 'По умолчанию'],
   ['new', 'Сначала новые'],

@@ -28,6 +28,17 @@ test('«Подробнее на сайте» открывает siteUrl чере
   expect(tg.openTelegramLink).not.toHaveBeenCalled();
 });
 
+test('двойное нажатие: сайт открывается и buy_click пишется один раз', async () => {
+  const { calls } = mockApi({ 'GET /api/products/p1': buyerPage({ siteUrl: SITE }), 'POST /api/events': null });
+  open();
+  const btn = await screen.findByRole('button', { name: 'Подробнее на сайте' });
+  fireEvent.click(btn);
+  fireEvent.click(btn);
+  expect(tg.openLink).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(btn).toBeEnabled());
+  expect(calls.filter((c) => c.path === '/api/events')).toHaveLength(1);
+});
+
 test('сбой записи buy_click не мешает переходу и не показывает ошибку', async () => {
   mockApi({ 'GET /api/products/p1': buyerPage({ siteUrl: SITE }), 'POST /api/events': { __status: 500, error: 'сбой' } });
   open();

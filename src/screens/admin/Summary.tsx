@@ -65,7 +65,7 @@ function SiteLinksSwitch() {
         </span>
         <input type="checkbox" role="switch" aria-label="Ссылки на сайт" checked={data.on} disabled={!data.siteUrl || save.busy} onChange={toggle} />
       </label>
-      {save.error && <p className="note err" role="status">{save.error}</p>}
+      {save.error && <p className="note err" role="alert">{save.error}</p>}
     </div>
   );
 }

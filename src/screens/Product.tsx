@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ProductPage } from '../../server/routes/catalog';
 import { FORMAT_LABEL } from '../../shared/formats';
 import { ProductCard } from '../components/ProductCard';
@@ -16,13 +16,14 @@ export function Product({ id, onOpen }: { id: string; onOpen(id: string): void }
   const { data: p, error, reload, setData } = useLoad(() => api<ProductPage>(`/api/products/${id}`));
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
+  const openingRef = useRef(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [report, setReport] = useState(false);
   const [shot, setShot] = useState(0);
   const { me } = useMe();
   const [blocked, setBlocked] = useState(false);
 
-  // Вернулись из оплаты — подтягиваем «куплено».
+  // Вернулись с сайта — подтягиваем «куплено».
   useEffect(() => {
     const refresh = () => document.visibilityState === 'visible' && reload();
     document.addEventListener('visibilitychange', refresh);
@@ -63,11 +64,16 @@ export function Product({ id, onOpen }: { id: string; onOpen(id: string): void }
 
   function openSite(url: string) {
     // Ссылку открываем сразу, в том же жесте; событие — фоном, статистика не должна мешать переходу.
+    if (openingRef.current) return; // два нажатия в одном такте: ref, а не state
+    openingRef.current = true;
     tg.openLink(url);
     setOpening(true);
     api('/api/events', { method: 'POST', body: JSON.stringify({ productId: id, type: 'buy_click' }) })
       .catch(() => {})
-      .finally(() => setOpening(false));
+      .finally(() => {
+        openingRef.current = false;
+        setOpening(false);
+      });
   }
 
   async function share() {

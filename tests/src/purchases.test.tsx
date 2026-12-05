@@ -63,3 +63,12 @@ test('Профиль: правила с отказом от ответствен
   fireEvent.click(await screen.findByRole('button', { name: /Админка/ }));
   expect(go).toHaveBeenLastCalledWith({ tab: 'profile', screen: { name: 'admin' } });
 });
+
+test('Профиль: правила без слов об оплате и ценах, кроме «Купленные файлы приходят в чат с ботом»', async () => {
+  mockApi({ 'GET /api/me': { ...ME, isAdmin: false } });
+  const { container } = render(<Profile go={() => {}} />);
+  await screen.findByText('Купленные файлы приходят в чат с ботом.');
+  expect(screen.getByText('Площадка не несёт ответственности за товары авторов.')).toBeInTheDocument();
+  const rest = (container.textContent ?? '').replace('Купленные файлы приходят в чат с ботом.', '');
+  expect(rest).not.toMatch(/оплат|покуп|₽/i);
+});

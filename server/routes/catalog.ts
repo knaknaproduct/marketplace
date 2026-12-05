@@ -4,10 +4,9 @@ import { bad, HttpError, json, UUID } from '../http';
 import type { ProductRow } from '../repo';
 import { userTag } from '../links';
 import { isVisible } from '../visibility';
+import { LIABILITY } from '../../shared/texts';
 import type { Collection, Format, Product, Promotion, Section } from '../../shared/types';
 
-/** Для приложения: без слов о покупке и оплате, их там нет. */
-export const LIABILITY = 'Площадка не несёт ответственности за товары авторов.';
 /** Для сайта, где товар автора покупают у автора. */
 export const DISCLAIMER = `${LIABILITY} Покупка и оплата — напрямую у автора.`;
 
