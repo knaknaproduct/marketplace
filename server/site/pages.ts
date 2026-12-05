@@ -198,7 +198,7 @@ export function paidPage(deps: Deps, payment: Payment, title: string | null, cod
   return page(deps, {
     title: head,
     private: true,
-    refresh: paid ? undefined : 5,
+    refresh: payment.status === 'pending' ? 5 : undefined,
     body: html`<div class="msg"><h1>${head}</h1>${title && html`<p class="note">${title}</p>`}<p class="lead">${lead}</p>${
       TELEGRAM_BUTTON(botStartUrl(deps.appLink, code))}<p class="note">Не пришли файлы? <a href="/restore">Восстановить доступ по почте</a></p><a class="alt" href="/">На главную</a></div>`,
   });

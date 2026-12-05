@@ -5,10 +5,13 @@ import { UUID } from '../http';
 import { restoreLetter } from '../letters';
 import { claimCode, emailHash, ipHash, parseClaim, parseUserTag } from '../links';
 import { looksLikeEmail } from '../mailer';
-import { createPayment, paymentUrl, PENDING_REUSE_SEC } from '../routes/billing';
+import { startPurchase } from '../routes/billing';
 import { isSellable } from '../sellable';
 import { isVisible } from '../visibility';
 import { alreadyBoughtPage, messagePage, notFoundPage, paidPage, restorePage, restoreSentPage } from './pages';
+
+/** Продолжение работы после ответа (ctx.waitUntil воркера); без него работа идёт до ответа. */
+export type WaitUntil = (p: Promise<unknown>) => void;
 
 const FORM_MAX_BYTES = 4096;
 const CHECKOUT_PER_HOUR = 20;
@@ -78,16 +81,9 @@ export async function checkout(deps: Deps, req: Request): Promise<Response> {
   const tagged = tag ? await parseUserTag(deps.linkSecret, tag, now) : null;
   const userId = tagged !== null && (await deps.repo.getUser(tagged)) ? tagged : null;
 
-  const back = `/p/${product.id}`;
-  if (userId !== null) {
-    const bought = await deps.repo.paidPurchase(userId, product.id);
-    if (bought) return alreadyBoughtPage(deps, await claimCode(deps.linkSecret, bought.id));
-    // Повторное нажатие не плодит платежи. Без метки покупателя не узнать, поэтому там каждый раз новый.
-    const pending = await deps.repo.pendingPurchase(userId, product.id, now - PENDING_REUSE_SEC);
-    if (pending && pending.amount === product.price) return toShop(await paymentUrl(deps, pending, product.title, back));
-  }
-  const { url } = await createPayment(deps, userId, 'purchase', product.id, product.price, product.title, back);
-  return toShop(url);
+  const r = await startPurchase(deps, userId, product, now, `/p/${product.id}`);
+  if ('bought' in r) return alreadyBoughtPage(deps, await claimCode(deps.linkSecret, r.bought.id));
+  return toShop(r.url);
 }
 
 const toShop = (url: string) => new Response(null, { status: 303, headers: { location: url, 'cache-control': 'no-store' } });
@@ -97,12 +93,14 @@ export async function paid(deps: Deps, code: string | null): Promise<Response> {
   const id = code ? await parseClaim(deps.linkSecret, code) : null;
   const payment = id ? await deps.repo.getPayment(id) : null;
   if (!code || !payment || payment.kind !== 'purchase') return notFoundPage(deps);
+  // Других состояний нет; если появятся, страница не должна обновляться бесконечно.
+  if (payment.status !== 'paid' && payment.status !== 'pending') return notFoundPage(deps);
   const title = (await deps.repo.getProduct(payment.refId))?.title ?? null;
   return paidPage(deps, payment, title, code);
 }
 
 /** POST /restore (email) → письмо со ссылками на покупки. Ответ на верный адрес всегда один и тот же. */
-export async function restore(deps: Deps, req: Request): Promise<Response> {
+export async function restore(deps: Deps, req: Request, waitUntil?: WaitUntil): Promise<Response> {
   if (foreignOrigin(deps, req)) return forbidden(deps);
   const form = await readForm(req);
   if (!form) return badRequest(deps);
@@ -114,20 +112,26 @@ export async function restore(deps: Deps, req: Request): Promise<Response> {
   const hash = await emailHash(deps.linkSecret, email);
   if (!(await deps.repo.hitRate(`restore-mail:${hash}`, RESTORE_MAIL_WINDOW_SEC, 1, deps.now()))) return restoreSentPage(deps);
 
-  try {
-    const items = await Promise.all(
-      (await deps.repo.paymentsByEmail(hash)).map(async (payment) => ({
-        payment,
-        title: (await deps.repo.getProduct(payment.refId))?.title ?? 'Мини-продукт',
-      })),
-    );
-    if (items.length > 0) {
-      const letter = await restoreLetter(deps, items);
-      await deps.mailer.send(email, letter.subject, letter.text);
+  // Всё, что зависит от адреса, идёт после ответа: иначе время ответа выдало бы, есть ли у адреса покупки.
+  // Сбой письма тоже занимает слот почты на 10 минут: так задумано, повтор не должен давать подбор.
+  const work = (async () => {
+    try {
+      const items = await Promise.all(
+        (await deps.repo.paymentsByEmail(hash)).map(async (payment) => ({
+          payment,
+          title: (await deps.repo.getProduct(payment.refId))?.title ?? 'Мини-продукт',
+        })),
+      );
+      if (items.length > 0) {
+        const letter = await restoreLetter(deps, items);
+        await deps.mailer.send(email, letter.subject, letter.text);
+      }
+    } catch (e) {
+      // Покупатель не узнает о сбое: ответ тот же, знают админы. Адреса в тексте нет.
+      await alertAdmins(deps, `Восстановление доступа: письмо не отправлено: ${e instanceof Error ? e.message : String(e)}`);
     }
-  } catch (e) {
-    // Покупатель не должен узнать, есть ли покупки: ответ тот же, о сбое знают админы. Адреса в тексте нет.
-    await alertAdmins(deps, `Восстановление доступа: письмо не отправлено: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  })().catch((e) => console.error('Восстановление доступа: сбой после ответа', e instanceof Error ? e.message : e));
+  if (waitUntil) waitUntil(work);
+  else await work;
   return restoreSentPage(deps);
 }

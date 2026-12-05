@@ -4,6 +4,7 @@ import type { Deps } from '../deps';
 import { HttpError, json, UUID } from '../http';
 import { claimCode } from '../links';
 import { paymentLink } from '../prodamus';
+import type { ProductRow } from '../repo';
 import { isSellable } from '../sellable';
 import { isVisible } from '../visibility';
 import { freeFrom } from '../promotions';
@@ -54,11 +55,12 @@ export async function buyPromotion(ctx: Ctx, deps: Deps, b: Record<string, unkno
 export const PENDING_REUSE_SEC = 3600;
 
 /**
- * Подписанная ссылка на оплату платежа. С заданным siteUrl покупателя вернут на /paid?c=<код привязки>,
+ * Подписанная ссылка на оплату платежа. Для покупки с заданным siteUrl покупателя вернут на /paid?c=<код привязки>,
  * а при отказе — на returnPath сайта.
  */
 export async function paymentUrl(deps: Deps, payment: Payment, title: string, returnPath?: string): Promise<string> {
-  const site = deps.siteUrl;
+  // /paid отвечает только за покупки: подписка, продвижение и услуга возвращаются на обычную страницу Prodamus.
+  const site = payment.kind === 'purchase' ? deps.siteUrl : null;
   return paymentLink(deps.prodamus, {
     orderId: payment.id,
     title,
@@ -97,6 +99,27 @@ export async function subscribe(ctx: Ctx, deps: Deps): Promise<Response> {
   return json(200, { url });
 }
 
+/**
+ * Общий шаг покупки своего товара (приложение и сайт): уже куплено — bought; иначе ссылка на оплату.
+ * Повторное нажатие не плодит pending-строки: отдаём новую подписанную ссылку на тот же платёж, если цена не менялась.
+ * userId null (сайт без метки): купленное и pending не ищем, платёж каждый раз новый.
+ */
+export async function startPurchase(
+  deps: Deps,
+  userId: number | null,
+  product: ProductRow,
+  now: number,
+  returnPath?: string,
+): Promise<{ bought: Payment } | { url: string }> {
+  if (userId !== null) {
+    const bought = await deps.repo.paidPurchase(userId, product.id);
+    if (bought) return { bought };
+    const pending = await deps.repo.pendingPurchase(userId, product.id, now - PENDING_REUSE_SEC);
+    if (pending && pending.amount === product.price) return { url: await paymentUrl(deps, pending, product.title, returnPath) };
+  }
+  return { url: (await createPayment(deps, userId, 'purchase', product.id, product.price, product.title, returnPath)).url };
+}
+
 /** POST /api/products/:id/buy → { url } — ссылка на оплату собственного товара. */
 export async function buy(ctx: Ctx, deps: Deps, productId: string): Promise<Response> {
   if (!UUID.test(productId)) throw new HttpError(404, 'Не найдено');
@@ -108,13 +131,7 @@ export async function buy(ctx: Ctx, deps: Deps, productId: string): Promise<Resp
     if (product.price <= 0) throw new HttpError(400, 'Бесплатный товар — напишите нам');
     throw new HttpError(400, 'Для публикации своего товара нужны файлы');
   }
-  if (await deps.repo.paidPurchase(ctx.user.id, productId)) throw new HttpError(409, 'Уже куплено');
-
-  // Повторное нажатие не плодит pending-строки: отдаём новую подписанную ссылку на тот же платёж.
-  const pending = await deps.repo.pendingPurchase(ctx.user.id, productId, ctx.now - PENDING_REUSE_SEC);
-  if (pending && pending.amount === product.price) {
-    return json(200, { url: await paymentUrl(deps, pending, product.title) });
-  }
-  const { url } = await createPayment(deps, ctx.user.id, 'purchase', productId, product.price, product.title);
-  return json(200, { url });
+  const r = await startPurchase(deps, ctx.user.id, product, ctx.now);
+  if ('bought' in r) throw new HttpError(409, 'Уже куплено');
+  return json(200, { url: r.url });
 }

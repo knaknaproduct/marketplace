@@ -178,7 +178,9 @@ ${o.refresh && html`<meta http-equiv="refresh" content="${o.refresh}">`}
       'content-type': 'text/html; charset=utf-8',
       ...(o.private ? PRIVATE : { 'cache-control': 'public, max-age=60' }),
       'x-content-type-options': 'nosniff',
-      'referrer-policy': 'no-referrer',
+      // same-origin, а не no-referrer: при no-referrer браузеры шлют на форму Origin: null, и проверка Origin в checkout.ts отказала бы всем.
+      // Другим сайтам (в том числе Prodamus) Referer по-прежнему не уходит, поэтому ?u= остаётся закрытой.
+      'referrer-policy': 'same-origin',
       'content-security-policy':
         "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; " +
         `form-action 'self'${shopOrigin(deps.prodamus.shopUrl)}`,

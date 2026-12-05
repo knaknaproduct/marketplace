@@ -426,7 +426,7 @@ describe('ответы', () => {
       const { headers } = await s.get(path);
       expect(headers.get('content-type')).toBe('text/html; charset=utf-8');
       expect(headers.get('x-content-type-options')).toBe('nosniff');
-      expect(headers.get('referrer-policy')).toBe('no-referrer');
+      expect(headers.get('referrer-policy')).toBe('same-origin');
       expect(headers.get('content-security-policy')).toBe(`${CSP} https://shop.payform.ru`);
       expect(headers.get('cache-control')).toBe('public, max-age=60');
     }

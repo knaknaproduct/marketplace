@@ -42,8 +42,9 @@ export interface Env {
 }
 
 type Handler = (req: Request) => Promise<Response>;
+type SiteHandler = (req: Request, waitUntil?: (p: Promise<unknown>) => void) => Promise<Response>;
 
-let cached: { deps: Deps | null; handler: Handler; site: Handler } | undefined;
+let cached: { deps: Deps | null; handler: Handler; site: SiteHandler } | undefined;
 let cachedSiteUrl: string | null | undefined;
 
 /** Адрес сайта, один раз на изолят. Отдельно от getApp: приложение на других хостах не должно зависеть от базы. */
@@ -93,10 +94,10 @@ function getApp(env: Env) {
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/')) return getApp(env).handler(req);
-    if (isSiteHost(url, siteUrlOf(env))) return getApp(env).site(req);
+    if (isSiteHost(url, siteUrlOf(env))) return getApp(env).site(req, ctx && ((p) => ctx.waitUntil(p)));
     return (await env.ASSETS.fetch(req as never)) as unknown as Response;
   },
   async scheduled(_event: unknown, env: Env): Promise<void> {

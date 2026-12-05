@@ -488,3 +488,53 @@ test('страницы покупки и восстановления: без с
     expect(gzipSync(h).length).toBeLessThanOrEqual(14 * 1024);
   }
 });
+
+// ---------- разбор замечаний ----------
+
+test('referrer-policy сайта — same-origin: иначе браузер шлёт Origin: null и форма получает 403; на POST-ответах тоже', async () => {
+  const s = await shop();
+  expect((await s.get('/restore')).headers.get('referrer-policy')).toBe('same-origin');
+  expect((await s.checkout({ product: id(404) })).headers.get('referrer-policy')).toBe('same-origin');
+  expect((await s.checkout({ product: PRODUCT }, { origin: 'null' })).status).toBe(403);
+});
+
+test.each([
+  ['subscription', '7'],
+  ['promotion', id(90)],
+  ['service', id(91)],
+] as const)('ссылка оплаты для %s не получает urlSuccess и urlReturn даже с siteUrl', async (kind, refId) => {
+  const s = await shop();
+  const { createPayment } = await import('../../server/routes/billing');
+  const { url } = await createPayment(s.deps, 7, kind, refId, 100, 'Т', '/p/x');
+  const q = new URL(url).searchParams;
+  expect(q.has('urlSuccess') || q.has('urlReturn')).toBe(false);
+  const buy = await createPayment(s.deps, 7, 'purchase', PRODUCT, 100, 'Т', '/p/x');
+  expect(new URL(buy.url).searchParams.get('urlReturn')).toBe(`${SITE}/p/x`);
+});
+
+test('/restore с waitUntil: ответ готов до работы по адресу; письмо уходит позже; сбой почты — алерт', async () => {
+  const s = await shop();
+  await buyerWithMail(s, 'anna@mail.ru');
+  const later: Promise<unknown>[] = [];
+  const send = (email: string) =>
+    s.handle(new Request('http://other.host/restore', {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ email }).toString(),
+    }), (p) => later.push(p));
+  const lookup = vi.spyOn(s.repo, 'paymentsByEmail');
+  const r = await send('anna@mail.ru');
+  expect(r.status).toBe(200);
+  expect(s.mailer.sent).toHaveLength(0);
+  expect(later).toHaveLength(1);
+  await Promise.all(later);
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(s.mailer.sent.map((m) => m.to)).toEqual(['anna@mail.ru']);
+
+  s.clock.t += 600;
+  s.mailer.fail = true;
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  later.length = 0;
+  expect((await send('anna@mail.ru')).status).toBe(200);
+  expect(s.bot.calls.filter((c) => c.kind === 'message')).toHaveLength(0);
+  await Promise.all(later);
+  expect(s.bot.calls.filter((c) => c.kind === 'message')).toHaveLength(1);
+});
