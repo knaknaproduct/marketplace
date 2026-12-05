@@ -57,7 +57,7 @@ h2{font-size:20px;font-weight:700;line-height:1.25;letter-spacing:-.01em;margin:
 .pr{display:block;margin-top:4px;font-weight:700}
 .pr s,.price s{color:var(--hint);font-weight:400}
 .pr s{margin-left:6px;font-size:13px}
-.pr b,s{white-space:nowrap}
+.pr b,s,.nb{white-space:nowrap}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .pager{display:flex;gap:10px;margin-top:20px}
 .pager a{padding:11px 20px;border-radius:12px;background:var(--sec);text-decoration:none}
@@ -120,6 +120,9 @@ function shopOrigin(shopUrl: string): string {
   }
 }
 
+/** Закрытая страница: не кешируется и не индексируется. */
+const PRIVATE = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+
 export type PageOptions = {
   title: string;
   description?: string;
@@ -129,7 +132,7 @@ export type PageOptions = {
   status?: number;
   /** Через сколько секунд браузер сам обновит страницу. */
   refresh?: number;
-  /** Страница с меткой или кодом (и страница сбоя): не кешируется и не индексируется. */
+  /** Не кешировать и не индексировать (страницы сбоя). Адреса с меткой или кодом закрывает обработчик: makePrivate. */
   private?: boolean;
   /** Путь страницы для канонического адреса; без него адреса нет. */
   path?: string;
@@ -154,7 +157,6 @@ ${o.description && html`<meta name="description" content="${o.description}">
 ${image && html`<meta property="og:image" content="${image}">`}
 ${url && html`<link rel="canonical" href="${url}">
 <meta property="og:url" content="${url}">`}
-${o.private && html`<meta name="robots" content="noindex">`}
 ${o.refresh && html`<meta http-equiv="refresh" content="${o.refresh}">`}
 <style>${new Html(CSS)}</style>
 </head>
@@ -168,7 +170,7 @@ ${o.refresh && html`<meta http-equiv="refresh" content="${o.refresh}">`}
     status: o.status ?? 200,
     headers: {
       'content-type': 'text/html; charset=utf-8',
-      'cache-control': o.private ? 'no-store' : 'public, max-age=60',
+      ...(o.private ? PRIVATE : { 'cache-control': 'public, max-age=60' }),
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'content-security-policy':
@@ -176,6 +178,12 @@ ${o.refresh && html`<meta http-equiv="refresh" content="${o.refresh}">`}
         `form-action 'self'${shopOrigin(deps.prodamus.shopUrl)}`,
     },
   });
+}
+
+/** Закрывает готовый ответ от кеша и поиска. */
+export function makePrivate(res: Response): Response {
+  for (const [k, v] of Object.entries(PRIVATE)) res.headers.set(k, v);
+  return res;
 }
 
 /** На HEAD отвечаем теми же статусом и заголовками, но без тела. */

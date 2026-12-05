@@ -5,6 +5,7 @@ import { UUID } from '../http';
 import { parseUserTag } from '../links';
 import type { ProductRow } from '../repo';
 import { byNewest, DISCLAIMER } from '../routes/catalog';
+import { isSellable } from '../sellable';
 import { isVisible } from '../visibility';
 import { html, page, type Html } from './html';
 import { privacyBody, termsBody } from './legal';
@@ -17,14 +18,15 @@ const PAGE = 20;
 const FORMAT: Record<Format, string> = { pdf: 'PDF', table: 'Таблица', course: 'Мини-курс', audio: 'Аудио', bundle: 'Набор' };
 const SOON = 'Скоро в продаже';
 
-/** 1490 → «1 490 ₽»; перенос внутри цены запрещает CSS. */
+/** 1490 → «1 490 ₽»; в разметке цена стоит в элементе с запретом переноса (b, s, .nb). */
 const rub = (n: number) => `${String(n).replace(/\B(?=(\d{3})+$)/g, ' ')} ₽`;
 
 /** Цена 0 у своего товара значит «ещё не назначена», у товара автора — бесплатно. */
 const priceLabel = (p: ProductRow) => (p.price > 0 ? rub(p.price) : p.kind === 'own' ? SOON : 'Бесплатно');
 
+/** У своего товара без цены старой цены тоже нет. */
 const oldPrice = (p: ProductRow) =>
-  p.oldPrice !== null && p.oldPrice > p.price && html`<s><span class="vh">Старая цена: </span>${rub(p.oldPrice)}</s>`;
+  p.oldPrice !== null && p.oldPrice > p.price && (p.price > 0 || p.kind !== 'own') && html`<s><span class="vh">Старая цена: </span>${rub(p.oldPrice)}</s>`;
 
 /** Только загруженные к нам картинки: чужие адреса не подключаем. */
 const isOurImage = (url: string | null): url is string => !!url && url.startsWith('/api/img/');
@@ -106,13 +108,13 @@ function httpsHref(raw: string | null): string | null {
   }
 }
 
-/** Блок покупки своего товара. Условия те же, что проверит сервер при оплате: кнопка не должна вести в отказ. */
+/** Блок покупки своего товара. */
 function buyForm(deps: Deps, p: ProductRow, buyer: { name: string; tag: string } | null): Html {
-  if (!deps.salesOpen || p.price <= 0 || p.fileIds.length === 0) return html`<p class="soon">${SOON}</p>`;
+  if (!deps.salesOpen || !isSellable(p)) return html`<p class="soon">${SOON}</p>`;
   return html`<form method="post" action="/checkout">
 <input type="hidden" name="product" value="${p.id}">${buyer && html`<input type="hidden" name="u" value="${buyer.tag}">`}
 ${buyer && html`<p class="note">Доступ получит Telegram: ${buyer.name}. <a href="/p/${p.id}">Это не я</a></p>`}
-<button class="buy">Купить за ${rub(p.price)}</button>
+<button class="buy">Купить за <span class="nb">${rub(p.price)}</span></button>
 <p class="note">После оплаты файлы придут в Telegram.</p>
 <p class="note">Нажимая «Купить», вы принимаете <a href="/terms">оферту</a></p>
 </form>`;
@@ -132,14 +134,13 @@ export async function productPage(deps: Deps, now: number, rawId: string, tag: s
   const cover = isOurImage(p.coverUrl) ? p.coverUrl : undefined;
   const shots = p.previewUrls.filter(isOurImage);
   const old = oldPrice(p);
+  const discount = old && p.price > 0 ? Math.round((1 - p.price / p.oldPrice!) * 100) : 0;
 
   return page(deps, {
     title: p.title,
     description: p.summary,
     image: cover,
     path: `/p/${p.id}`,
-    // Адрес с меткой не должен осесть в кеше или поиске, даже если метка уже не действует.
-    private: tag !== null,
     body: html`<a class="back" href="/">‹ Все продукты</a>
 <article class="p">
 <div class="hero">${cover ? html`<img src="${cover}" alt="Обложка: ${p.title}">` : placeholder(p)}</div>
@@ -147,7 +148,7 @@ export async function productPage(deps: Deps, now: number, rawId: string, tag: s
 <h1>${p.title}</h1>
 ${p.summary && html`<p class="lead">${p.summary}</p>`}
 <ul class="tags" role="list"><li>${FORMAT[p.format]}</li>${author && html`<li>Автор: ${author.displayName}</li>`}</ul>
-${(p.price > 0 || !own) && html`<p class="price"><b>${priceLabel(p)}</b>${old}${old && p.price > 0 && html`<em>−${Math.round((1 - p.price / p.oldPrice!) * 100)}%</em>`}</p>`}
+${(p.price > 0 || !own) && html`<p class="price"><b>${priceLabel(p)}</b>${old}${discount > 0 && html`<em>−${discount}%</em>`}</p>`}
 ${own
     ? buyForm(deps, p, user && { name: user.name, tag: tag! })
     : html`${buyUrl && html`<a class="buy" href="${buyUrl}" rel="noopener nofollow">Купить у автора</a>`}<p class="note">${DISCLAIMER}</p>`}

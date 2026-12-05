@@ -32,7 +32,7 @@ test('домен сайта: страницы сайта, а не приложе
   const home = await get('https://polka.test/');
   expect(home.status).toBe(200);
   expect(await home.text()).toContain('Скоро здесь появятся продукты');
-  expect((await get('https://polka.test/assets/index.js')).status).toBe(404);
+  expect((await get('https://polka.test/index.html')).status).toBe(404);
   expect(assets).not.toHaveBeenCalled();
 });
 
@@ -82,8 +82,8 @@ test('SELLER_INFO попадает в оферту', async () => {
   expect(await (await get('https://polka.test/terms')).text()).toContain('ИП Иванова');
 });
 
-test('wrangler.jsonc: Worker получает все запросы, иначе «/» на домене сайта отдаст приложение', () => {
+test('wrangler.jsonc: Worker получает всё, кроме файлов приложения: иначе «/» на домене сайта отдаст приложение', () => {
   const { assets } = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
-  expect(assets.run_worker_first).toBe(true);
+  expect(assets.run_worker_first).toEqual(['/*', '!/assets/*']);
   expect(assets.not_found_handling).toBe('single-page-application');
 });

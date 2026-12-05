@@ -3,6 +3,7 @@ import type { Ctx } from '../auth';
 import type { Deps } from '../deps';
 import { HttpError, json, UUID } from '../http';
 import { paymentLink } from '../prodamus';
+import { isSellable } from '../sellable';
 import { isVisible } from '../visibility';
 import { freeFrom } from '../promotions';
 import type { Promotion } from '../../shared/types';
@@ -85,9 +86,11 @@ export async function buy(ctx: Ctx, deps: Deps, productId: string): Promise<Resp
   const product = await deps.repo.getProduct(productId);
   const author = product?.authorId == null ? null : await deps.repo.getAuthor(product.authorId);
   if (!product || !isVisible(product, author, ctx.now)) throw new HttpError(404, 'Не найдено');
-  if (product.kind !== 'own') throw new HttpError(400, 'Этот товар покупается у автора');
-  if (product.price <= 0) throw new HttpError(400, 'Бесплатный товар — напишите нам');
-  if (product.fileIds.length === 0) throw new HttpError(400, 'Для публикации своего товара нужны файлы');
+  if (!isSellable(product)) {
+    if (product.kind !== 'own') throw new HttpError(400, 'Этот товар покупается у автора');
+    if (product.price <= 0) throw new HttpError(400, 'Бесплатный товар — напишите нам');
+    throw new HttpError(400, 'Для публикации своего товара нужны файлы');
+  }
   if (await deps.repo.paidPurchase(ctx.user.id, productId)) throw new HttpError(409, 'Уже куплено');
 
   // Повторное нажатие не плодит pending-строки: отдаём новую подписанную ссылку на тот же платёж.

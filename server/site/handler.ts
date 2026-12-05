@@ -1,6 +1,6 @@
 // Маршруты сайта: страницы собирает сервер, приложение и /api/* сюда не попадают.
 import type { Deps } from '../deps';
-import { reply } from './html';
+import { makePrivate, reply } from './html';
 import { errorPage, homePage, methodNotAllowedPage, notFoundPage, privacyPage, productPage, sectionPage, termsPage } from './pages';
 
 async function route(deps: Deps, req: Request): Promise<Response> {
@@ -18,10 +18,17 @@ async function route(deps: Deps, req: Request): Promise<Response> {
   return notFoundPage(deps);
 }
 
+/** Адрес с меткой пользователя (u) или кодом привязки (c): ответ закрыт всегда, даже если это 404 или метка не действует. */
+const hasSecret = (req: Request) => {
+  const q = new URL(req.url).searchParams;
+  return q.has('u') || q.has('c');
+};
+
 export function makeSiteHandler(deps: Deps): (req: Request) => Promise<Response> {
   return async (req) => {
     try {
-      return reply(req, await route(deps, req));
+      const res = await route(deps, req);
+      return reply(req, hasSecret(req) ? makePrivate(res) : res);
     } catch (e) {
       console.error('Сайт: страница не собрана', e);
       return reply(req, errorPage(deps));

@@ -11,7 +11,7 @@ PRODAMUS_ALLOW_DEMO=
 ADMIN_IDS=
 CRON_SECRET=
 APP_LINK=https://t.me/<бот>/<app>
-# адрес сайта (https://…) без «/» на конце; пусто — сайта нет
+# адрес сайта (https://…) без пути и «/» на конце; пусто — сайта нет
 SITE_URL=
 # секрет подписи ссылок привязки; без него сайт выключен
 LINK_SECRET=

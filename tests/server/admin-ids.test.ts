@@ -15,20 +15,21 @@ describe('parseSiteUrl', () => {
     expect(parseSiteUrl('  ')).toBeNull();
     expect(console.error).not.toHaveBeenCalled();
   });
-  test('«/» на конце снимается, путь остаётся', () => {
+  test('«/» на конце снимается', () => {
     expect(parseSiteUrl('https://shop.example.com/')).toBe('https://shop.example.com');
-    expect(parseSiteUrl(' https://shop.example.com/a/// ')).toBe('https://shop.example.com/a');
+    expect(parseSiteUrl(' https://shop.example.com ')).toBe('https://shop.example.com');
     expect(parseSiteUrl('http://localhost:8787')).toBe('http://localhost:8787');
   });
   test('запрос и фрагмент отбрасываются, схема без «//» нормализуется', () => {
     expect(parseSiteUrl('https://x.com/?a=1')).toBe('https://x.com');
-    expect(parseSiteUrl('https://x.com/a/?a=1#f')).toBe('https://x.com/a');
+    expect(parseSiteUrl('https://x.com/?a=1#f')).toBe('https://x.com');
     expect(parseSiteUrl('https:shop.example.com')).toBe('https://shop.example.com');
   });
-  test('не адрес или не http(s) — null и ошибка в лог', () => {
+  test('не адрес, не http(s) или с путём — null и ошибка в лог', () => {
     expect(parseSiteUrl('shop.example.com')).toBeNull();
+    expect(parseSiteUrl('https://shop.example.com/a')).toBeNull(); // ссылки сайта идут от корня
     expect(parseSiteUrl('ftp://shop.example.com')).toBeNull();
     expect(parseSiteUrl('javascript:alert(1)')).toBeNull();
-    expect(console.error).toHaveBeenCalledTimes(3);
+    expect(console.error).toHaveBeenCalledTimes(4);
   });
 });

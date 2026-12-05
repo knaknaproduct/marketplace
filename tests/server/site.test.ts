@@ -24,6 +24,16 @@ function site(over: Partial<Deps> = {}) {
 /** Видимый текст: разметка убрана, чтобы проверять фразы со ссылками внутри. */
 const plain = (h: string) => h.replace(/<style>[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
 const count = (h: string, s: string) => h.split(s).length - 1;
+
+/** Товары, которых на сайте быть не должно: черновик, заблокированный и товар автора с истёкшим сроком. Самые новые. */
+const HIDDEN = [id(901), id(902), id(903)];
+async function addHidden(repo: ReturnType<typeof site>['repo'], over: Partial<ProductRow> = {}) {
+  await repo.upsertAuthor(author(6, NOW));
+  const base = { title: 'Скрытый', createdAt: NOW, ...over };
+  await repo.createProduct(prod({ ...base, id: HIDDEN[0], status: 'draft' }));
+  await repo.createProduct(prod({ ...base, id: HIDDEN[1], status: 'blocked' }));
+  await repo.createProduct(prod({ ...base, id: HIDDEN[2], authorId: 6, kind: 'external', buyUrl: 'https://example.com/pay' }));
+}
 const cards = (h: string) => count(h, '<a class="card"');
 
 afterEach(() => {
@@ -68,7 +78,8 @@ describe('страница товара', () => {
     const r = await s.get(`/p/${OWN}`);
     expect(r.status).toBe(200);
     const t = await r.text();
-    expect(t).toContain('Купить за 490 ₽');
+    expect(plain(t)).toContain('Купить за 490 ₽');
+    expect(t).toContain('<span class="nb">490 ₽</span></button>'); // цена на кнопке не рвётся
     expect(t).toContain('action="/checkout"');
     expect(t).toContain(`name="product" value="${OWN}"`);
     expect(t).not.toContain('name="u"');
@@ -83,9 +94,29 @@ describe('страница товара', () => {
     await s.add({ id: OWN, price: 1490, oldPrice: 12900 });
     await s.add({ id: id(2), price: 500, oldPrice: 400 });
     const t = await s.text(`/p/${OWN}`);
-    expect(t).toContain('Купить за 1 490 ₽');
+    expect(plain(t)).toContain('Купить за 1 490 ₽');
     expect(t).toContain('12 900 ₽');
     expect(await s.text(`/p/${id(2)}`)).not.toContain('400 ₽');
+  });
+
+  test('скидка меньше половины процента: без значка «−0%»', async () => {
+    const s = site();
+    await s.add({ id: OWN, price: 999, oldPrice: 1000 });
+    await s.add({ id: id(2), price: 750, oldPrice: 1000 });
+    const t = await s.text(`/p/${OWN}`);
+    expect(t).toContain('1 000 ₽');
+    expect(t).not.toContain('<em>');
+    expect(await s.text(`/p/${id(2)}`)).toContain('<em>−25%</em>');
+  });
+
+  test('свой товар с ценой 0: старой цены нет ни на карточке, ни на странице', async () => {
+    const s = site();
+    await s.add({ id: OWN, price: 0, oldPrice: 900 });
+    for (const path of ['/', `/p/${OWN}`]) {
+      const t = await s.text(path);
+      expect(t).toContain('Скоро в продаже');
+      expect(t).not.toContain('900 ₽');
+    }
   });
 
   test('продажи закрыты, цена 0 или нет файлов: «Скоро в продаже» без формы', async () => {
@@ -177,7 +208,22 @@ describe('метка ?u=', () => {
     expect(t).toContain('Доступ получит Telegram: Анна');
     expect(t).toContain(`<a href="/p/${OWN}">Это не я</a>`);
     expect(t).toContain(`name="u" value="${tag}"`);
-    expect(t).toContain('<meta name="robots" content="noindex">');
+    expect(r.headers.get('x-robots-tag')).toBe('noindex');
+  });
+
+  test('любой адрес с u или c, даже 404 и HEAD: no-store и noindex; без них — обычный кеш', async () => {
+    const s = await withAnna();
+    await s.add({ id: id(2), status: 'draft' });
+    const tag = await userTag('ls', 7, NOW);
+    for (const [path, status] of [[`/p/${id(2)}?u=${tag}`, 404], [`/p/abc?u=${tag}`, 404], [`/nope?u=${tag}`, 404], [`/?u=${tag}`, 200], ['/terms?u=', 200], ['/?c=x', 200], [`/p/${OWN}?c=x`, 200]] as const) {
+      for (const method of ['GET', 'HEAD']) {
+        const r = await s.get(path, method);
+        expect([path, r.status, r.headers.get('cache-control'), r.headers.get('x-robots-tag')]).toEqual([path, status, 'no-store', 'noindex']);
+      }
+    }
+    const open = await s.get(`/p/${OWN}`);
+    expect(open.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(open.headers.get('x-robots-tag')).toBeNull();
   });
 
   test('просроченная, поддельная и чужого неизвестного пользователя: обычная страница', async () => {
@@ -187,7 +233,7 @@ describe('метка ?u=', () => {
       const r = await s.get(`/p/${OWN}?u=${encodeURIComponent(tag)}`);
       expect(r.status).toBe(200);
       const t = await r.text();
-      expect(t).toContain('Купить за 490 ₽');
+      expect(plain(t)).toContain('Купить за 490 ₽');
       expect(t).not.toContain('Доступ получит');
       expect(t).not.toContain('Анна');
       expect(t).not.toContain('name="u"');
@@ -217,13 +263,13 @@ describe('главная и разделы', () => {
   test('12 новинок, новые первыми; карточка с ценой и ленивой обложкой; невидимых нет', async () => {
     const s = site();
     for (let i = 1; i <= 15; i++) await s.add({ id: id(i), title: `Товар №${i}.`, createdAt: NOW - 1000 + i, price: 1490, oldPrice: 1990, coverUrl: `/api/img/admin/${id(i)}.jpg` });
-    await s.add({ id: id(16), title: 'Черновик', status: 'draft', createdAt: NOW });
+    await addHidden(s.repo);
     const t = await s.text('/');
     expect(cards(t)).toBe(12);
     expect(t.indexOf('Товар №15.')).toBeLessThan(t.indexOf('Товар №14.'));
     expect(t).toContain('Товар №4.');
     expect(t).not.toContain('Товар №3.');
-    expect(t).not.toContain('Черновик');
+    expect(t).not.toContain('Скрытый');
     expect(t).toContain(`<a class="card" href="/p/${id(15)}">`);
     expect(t).toContain(`<img src="/api/img/admin/${id(15)}.jpg" alt="" loading="lazy">`);
     expect(t).toContain('1 490 ₽');
@@ -234,16 +280,17 @@ describe('главная и разделы', () => {
   test('до 6 подборок по 6 видимых товаров, пустые подборки пропускаются', async () => {
     const s = site();
     for (let i = 1; i <= 8; i++) await s.add({ id: id(i) });
-    await s.add({ id: id(9), status: 'draft' });
-    await s.repo.createCollection({ id: id(200), title: 'Пустая', description: '', sort: 0, productIds: [id(9)] });
+    await addHidden(s.repo);
+    await s.repo.createCollection({ id: id(200), title: 'Пустая', description: '', sort: 0, productIds: HIDDEN });
     for (let i = 1; i <= 7; i++) {
-      await s.repo.createCollection({ id: id(200 + i), title: `Подборка ${i}`, description: 'О подборке', sort: i, productIds: [9, 1, 2, 3, 4, 5, 6, 7, 8].map(id) });
+      await s.repo.createCollection({ id: id(200 + i), title: `Подборка ${i}`, description: 'О подборке', sort: i, productIds: [...HIDDEN, ...[1, 2, 3, 4, 5, 6, 7, 8].map(id)] });
     }
     const t = await s.text('/');
     expect(cards(t)).toBe(8 + 6 * 6);
     expect(t).toContain('Подборка 6');
     expect(t).not.toContain('Подборка 7');
     expect(t).not.toContain('Пустая');
+    expect(t).not.toContain('Скрытый');
   });
 
   async function withSection(n: number) {
@@ -251,6 +298,7 @@ describe('главная и разделы', () => {
     await s.repo.createSection({ id: SEC, title: 'Дети & сон', emoji: '🧸', sort: 1 });
     for (let i = 1; i <= n; i++) await s.add({ id: id(i), title: `Товар №${i}.`, sectionId: SEC, createdAt: NOW - 1000 + i });
     await s.add({ id: id(99), title: 'Из другого раздела' });
+    await addHidden(s.repo, { sectionId: SEC });
     return s;
   }
 
@@ -262,6 +310,7 @@ describe('главная и разделы', () => {
     expect(p1).toMatch(/<h1[^>]*>Дети &amp; сон<\/h1>/);
     expect(cards(p1)).toBe(20);
     expect(p1).not.toContain('Из другого раздела');
+    expect(p1).not.toContain('Скрытый');
     expect(p1).toContain(`href="/?section=${SEC}&amp;page=2"`);
     expect(p1).toContain('Дальше');
     expect(p1).not.toContain('Назад');
@@ -349,7 +398,11 @@ describe('документы', () => {
       expect(t).not.toMatch(/юрист|черновик|undefined|null/i);
     }
     expect(await s.text('/terms')).toContain('Prodamus');
-    expect(await s.text('/privacy')).toContain('отпечаток');
+    const privacy = await s.text('/privacy');
+    expect(privacy).toContain('отпечаток');
+    expect(privacy).toContain('рассылки «Полки»');
+    expect(privacy).toContain('заблокируйте бота');
+    expect(privacy).toContain('Отпечаток сетевого адреса');
   });
 
   test('подвал любой страницы ведёт на оферту и политику', async () => {

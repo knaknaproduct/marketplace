@@ -38,7 +38,7 @@ export function parseAdminIds(raw: string | undefined): number[] {
     .filter((n) => Number.isSafeInteger(n) && n > 0);
 }
 
-/** SITE_URL -> адрес без «/» на конце; пустое значение — сайта нет, непонятное или не http(s) — сайт выключен с ошибкой в лог. */
+/** SITE_URL -> адрес без «/» на конце; пустое значение — сайта нет, непонятное, не http(s) или с путём — сайт выключен с ошибкой в лог. */
 export function parseSiteUrl(raw: string | undefined): string | null {
   const v = (raw ?? '').trim();
   if (!v) return null;
@@ -53,7 +53,12 @@ export function parseSiteUrl(raw: string | undefined): string | null {
     console.error('SITE_URL должен быть http(s), сайт выключен');
     return null;
   }
-  return (u.origin + u.pathname).replace(/\/+$/, '');
+  // Ссылки сайта идут от корня домена, поэтому сайт в подпапке не работал бы.
+  if (u.pathname !== '/') {
+    console.error('SITE_URL должен быть без пути, сайт выключен');
+    return null;
+  }
+  return u.origin;
 }
 
 /** Запрос пришёл на домен сайта? Порт входит в сравнение; все остальные хосты отдают приложение. */
