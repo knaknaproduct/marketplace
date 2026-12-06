@@ -9,6 +9,7 @@ const PROD = id(1);
 const PAY = id(100);
 const WAIT = 'Ждём подтверждения оплаты. Файлы придут сюда, обычно это занимает пару минут.';
 const TAKEN = 'Эта покупка уже привязана к другому аккаунту Telegram. Напишите в поддержку, мы поможем.';
+const STALE = 'Оплата пока не подтвердилась. Если деньги списались, напишите в поддержку, мы проверим.';
 const BAD = 'Ссылка не подошла. Откройте её ещё раз из письма о покупке.';
 const DUP = 'Этот товар оплачен дважды. Мы видим вторую оплату и свяжемся с вами.';
 const FAIL = 'Оплата прошла, но файлы отправить не получилось. Мы уже знаем об этом и пришлём их вам.';
@@ -27,7 +28,8 @@ class ThrowingBot extends FakeBot {
 }
 
 async function env(opts: { payments?: Payment[]; bot?: FakeBot; linkSecret?: string } = {}) {
-  const s = marketSetup({ bot: opts.bot });
+  const clock = { t: NOW };
+  const s = marketSetup({ bot: opts.bot, now: () => clock.t });
   if (opts.linkSecret !== undefined) s.deps.linkSecret = opts.linkSecret;
   s.repo.seed({ products: [prod({ id: PROD, title: 'Гайд' })], payments: opts.payments ?? [payment()] });
   const code = await claimCode('ls', PAY);
@@ -43,7 +45,7 @@ async function env(opts: { payments?: Payment[]; bot?: FakeBot; linkSecret?: str
   const pay = (payId = PAY) => postPaid(s.handle, payId);
   const files = () => s.bot.calls.flatMap((c) => (c.kind === 'files' ? [c] : []));
   const texts = (userId: number) => s.bot.calls.flatMap((c) => (c.kind === 'message' && c.chatId === userId ? [c.text] : []));
-  return { ...s, code, start, pay, files, texts };
+  return { ...s, code, start, pay, files, texts, clock };
 }
 
 beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {}));
@@ -90,6 +92,16 @@ test('повтор своим до оплаты — снова «Ждём под
   const e = await env();
   await e.start(7); await e.start(7);
   expect(e.texts(7)).toEqual([WAIT, WAIT]);
+  expect(e.files()).toHaveLength(0);
+});
+
+test('оплата не подтверждается больше 30 минут: вместо «Ждём» — «пока не подтвердилась»; ровно 30 минут ещё «Ждём»', async () => {
+  const e = await env();
+  e.clock.t = NOW + 30 * 60;
+  await e.start(7);
+  e.clock.t = NOW + 30 * 60 + 1;
+  await e.start(7);
+  expect(e.texts(7)).toEqual([WAIT, STALE]);
   expect(e.files()).toHaveLength(0);
 });
 

@@ -279,6 +279,10 @@ export class MemoryRepo implements Repo {
     return p ? { ...p } : null;
   }
 
+  async getPaymentCreatedAt(id: string): Promise<number | null> {
+    return this.paymentCreatedAt.get(id) ?? null;
+  }
+
   async markPaid(id: string, prodamusId: string, now: number, emailHash?: string | null): Promise<Payment | null> {
     const p = this.payments.find((x) => x.id === id);
     if (!p || p.status !== 'pending') return null;

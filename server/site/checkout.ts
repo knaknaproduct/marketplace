@@ -8,6 +8,7 @@ import { looksLikeEmail } from '../mailer';
 import { startPurchase } from '../routes/billing';
 import { isSellable } from '../sellable';
 import { isVisible } from '../visibility';
+import { isStalePending } from '../payments';
 import { alreadyBoughtPage, messagePage, notFoundPage, paidPage, restorePage, restoreSentPage } from './pages';
 
 /** Продолжение работы после ответа (ctx.waitUntil воркера); без него работа идёт до ответа. */
@@ -96,7 +97,7 @@ export async function paid(deps: Deps, code: string | null): Promise<Response> {
   // Других состояний нет; если появятся, страница не должна обновляться бесконечно.
   if (payment.status !== 'paid' && payment.status !== 'pending') return notFoundPage(deps);
   const title = (await deps.repo.getProduct(payment.refId))?.title ?? null;
-  return paidPage(deps, payment, title, code);
+  return paidPage(deps, payment, title, code, await isStalePending(deps, payment));
 }
 
 /** POST /restore (email) → письмо со ссылками на покупки. Ответ на верный адрес всегда один и тот же. */

@@ -379,6 +379,10 @@ export async function runRepoContract(makeRepo: () => Promise<Repo>, opts: Contr
     await repo.markPaid(b.id, `${prefix}-pd-b`, FUT + 20);
     assert.equal((await repo.paidPurchase(u, pr))?.id, b.id);
     assert.equal((await repo.pendingPurchase(u, pr, real - 3600))?.id, a.id); // оплаченный выпал
+    // время создания платежа: целые секунды, около «сейчас»; неизвестный платёж — null
+    const made = await repo.getPaymentCreatedAt(a.id);
+    assert.ok(made !== null && Math.abs(made - real) < 60);
+    assert.equal(await repo.getPaymentCreatedAt(uid()), null);
     // undelivered: старые первыми; setDelivered убирает
     const c = await mkPayment({ userId: u, refId: uid() });
     await repo.markPaid(c.id, `${prefix}-pd-c`, FUT + 10);

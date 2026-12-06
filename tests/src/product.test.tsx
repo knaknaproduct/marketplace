@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Product } from '../../src/screens/Product';
 import { buyerPage, cleanup, mockApi, mockTelegram } from './helpers';
 
@@ -32,8 +32,11 @@ test('двойное нажатие: сайт открывается и buy_clic
   const { calls } = mockApi({ 'GET /api/products/p1': buyerPage({ siteUrl: SITE }), 'POST /api/events': null });
   open();
   const btn = await screen.findByRole('button', { name: 'Подробнее на сайте' });
-  fireEvent.click(btn);
-  fireEvent.click(btn);
+  // Оба клика в одном такте React: disabled из state ещё не применился, спасает только ref-защита.
+  act(() => {
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+  });
   expect(tg.openLink).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(btn).toBeEnabled());
   expect(calls.filter((c) => c.path === '/api/events')).toHaveLength(1);

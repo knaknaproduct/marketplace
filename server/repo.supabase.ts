@@ -524,6 +524,11 @@ export class SupabaseRepo implements Repo {
     return rows.map(toPayment);
   }
 
+  async getPaymentCreatedAt(id: string): Promise<number | null> {
+    const r = check(await this.db.from('payments').select('created_at').eq('id', id).maybeSingle()) as { created_at: number } | null;
+    return r ? Number(r.created_at) : null;
+  }
+
   async setDelivered(paymentId: string, at: number): Promise<void> {
     check(await this.db.from('payments').update({ delivered_at: at }).eq('id', paymentId));
   }

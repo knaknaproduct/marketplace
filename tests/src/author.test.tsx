@@ -142,6 +142,19 @@ test('кабинет: не автор — форма «Стать автором
   expect(screen.getByText(/Активна до/)).toBeInTheDocument();
 });
 
+test('кабинет: в списке товаров нет цены (только статус), в форме товара цена есть', async () => {
+  mockApi({
+    'GET /api/me': { ...ME, author: author({ paidUntil: now() + 86_400 }) },
+    'GET /api/author/products': [page({ title: 'Мой товар', price: 1234 })],
+    'GET /api/home': { banners: [], sections, collections: [], fresh: [] },
+  });
+  const { container } = render(<AuthorHome />);
+  await screen.findByText('Мой товар');
+  expect(container.textContent).not.toMatch(/1\s?234|₽/);
+  fireEvent.click(screen.getByText('Мой товар'));
+  expect(await screen.findByLabelText('Цена, ₽')).toHaveValue('1234');
+});
+
 test('двойная отправка формы во время сохранения — один POST', async () => {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));

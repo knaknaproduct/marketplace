@@ -5,7 +5,7 @@ import { bad, HttpError, json, UUID } from '../http';
 import { purchaseLetter } from '../letters';
 import { looksLikeEmail } from '../mailer';
 import { emailHash } from '../links';
-import { applyPaid } from '../payments';
+import { applyPaid, type WaitUntil } from '../payments';
 import { parseBracketForm, verifyProdamus } from '../prodamus';
 import { sourceOf } from './me';
 import type { Payment } from '../../shared/types';
@@ -20,8 +20,20 @@ function sumMatches(sum: unknown, currency: unknown, amount: number): boolean {
 }
 
 const s = (v: unknown) => (typeof v === 'string' ? v : '');
-const maskEmail = (e: string) => (e ? e.replace(/^(.).*(@.*)$/, '$1***$2') : '');
-const maskPhone = (p: string) => (p.length > 4 ? '***' + p.slice(-4) : p ? '***' : '');
+/** Почта для алертов и логов: адрес не отдаём ни в каком виде, кроме первой буквы и домена; не похоже на почту — только «***». */
+export function maskEmail(e: string): string {
+  const t = e.trim();
+  if (!t) return '';
+  if (!looksLikeEmail(t)) return '***';
+  return `${Array.from(t)[0]}***${t.slice(t.lastIndexOf('@'))}`;
+}
+
+/** Телефон для алертов и логов: «***» и последние 4 цифры, только если это похоже на номер (7+ цифр, без букв); иначе «***». */
+export function maskPhone(p: string): string {
+  const t = p.trim();
+  if (!t) return '';
+  return /^\+?[\d\s().-]{7,}$/.test(t) ? '***' + t.replace(/\D/g, '').slice(-4) : '***';
+}
 
 /** Деньги получены, но не применены: всё, что нужно для ручного разбора/возврата. Админам и в лог (alertAdmins пишет в лог сам). */
 async function lost(deps: Deps, reason: string, f: Record<string, unknown>, extra = ''): Promise<void> {
@@ -35,7 +47,13 @@ async function lost(deps: Deps, reason: string, f: Record<string, unknown>, extr
 /** Письмо с доступом после оплаты. Никогда не бросает: оплата уже учтена, сбой письма — только алерт админам (без адреса). */
 async function sendAccessLetter(deps: Deps, payment: Payment, email: string): Promise<void> {
   try {
-    const title = (await deps.repo.getProduct(payment.refId))?.title ?? 'Мини-продукт';
+    // Не прочитался товар — не повод терять письмо: человек заплатил, ссылка в письме важнее названия.
+    let title = 'Мини-продукт';
+    try {
+      title = (await deps.repo.getProduct(payment.refId))?.title ?? title;
+    } catch (e) {
+      console.error('prodamus webhook: название товара не прочитано, в письме «Мини-продукт»', e instanceof Error ? e.message : e);
+    }
     const letter = await purchaseLetter(deps, payment, title);
     await deps.mailer.send(email, letter.subject, letter.text);
   } catch (e) {
@@ -46,7 +64,7 @@ async function sendAccessLetter(deps: Deps, payment: Payment, email: string): Pr
 const truthy = (v: unknown) => typeof v === 'string' && v !== '' && v !== '0';
 
 /** POST /api/pay/webhook — уведомление Prodamus (form-urlencoded + заголовок Sign). */
-export async function payWebhook(req: Request, deps: Deps): Promise<Response> {
+export async function payWebhook(req: Request, deps: Deps, waitUntil?: WaitUntil): Promise<Response> {
   if (req.method !== 'POST') throw new HttpError(405, 'Метод не поддерживается');
   const fields = parseBracketForm(new URLSearchParams(await req.text()));
   const sign = req.headers.get('sign');
@@ -83,8 +101,13 @@ export async function payWebhook(req: Request, deps: Deps): Promise<Response> {
     }
   }
   try {
-    const r = await applyPaid(deps, orderNum, prodamusId, deps.now(), hash);
-    if (r === 'applied' && mailable && payment?.kind === 'purchase') await sendAccessLetter(deps, payment, email);
+    const r = await applyPaid(deps, orderNum, prodamusId, deps.now(), hash, waitUntil);
+    if (r === 'applied' && mailable && payment?.kind === 'purchase') {
+      // Почта отвечает до 10 с: после ответа Prodamus, чтобы он не ждал и не ретраил. Статус оплаты уже записан.
+      const letter = sendAccessLetter(deps, payment, email);
+      if (waitUntil) waitUntil(letter);
+      else await letter;
+    }
     if (r === 'unknown') await lost(deps, 'unknown order_num', fields);
     if (r === 'duplicate') {
       const cur = await deps.repo.getPayment(orderNum);

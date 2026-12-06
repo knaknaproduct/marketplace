@@ -2,9 +2,10 @@
 import type { Deps } from './deps';
 import { deliverAndAlert } from './delivery';
 import { parseClaim } from './links';
-import { runHandler } from './payments';
+import { isStalePending, runHandler } from './payments';
 
 const WAIT = 'Ждём подтверждения оплаты. Файлы придут сюда, обычно это занимает пару минут.';
+const STALE = 'Оплата пока не подтвердилась. Если деньги списались, напишите в поддержку, мы проверим.';
 const TAKEN = 'Эта покупка уже привязана к другому аккаунту Telegram. Напишите в поддержку, мы поможем.';
 const CHECK = 'Не получилось проверить покупку. Откройте ссылку ещё раз через минуту.';
 const FAIL = 'Оплата прошла, но файлы отправить не получилось. Мы уже знаем об этом и пришлём их вам.';
@@ -41,7 +42,8 @@ export async function claim(deps: Deps, userId: number, code: string): Promise<v
   if (!r) return say(BAD);
   if (r.result === 'taken') return say(TAKEN);
   const p = r.payment;
-  if (p.status !== 'paid') return say(WAIT); // файлы придут из applyPaid, когда оплата дойдёт
+  // Файлы придут из applyPaid, когда оплата дойдёт; если она не доходит давно — говорим честно, а не «ждём» вечно.
+  if (p.status !== 'paid') return say((await isStalePending(deps, p)) ? STALE : WAIT);
   if (r.result === 'own') {
     // повторная ссылка своим: файлы ещё раз
     if ((await deliverAndAlert(deps, p)) !== 'delivered') await say(FAIL);

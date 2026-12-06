@@ -373,6 +373,22 @@ test('assign: бот заблокирован или файлов нет → п�
   vi.restoreAllMocks();
 });
 
+test('assign: у человека уже есть эта покупка — 409, файлы не уходят, платёж не тронут; сама перепривязываемая оплата не мешает', async () => {
+  const s = marketSetup();
+  s.repo.seed({
+    products: [prod({ id: id(1), fileIds: ['f1'] }), prod({ id: id(2), fileIds: ['f2'] })],
+    payments: [sitePay(10), sitePay(11, { userId: 7, refId: id(1), deliveredAt: NOW - 50 }), sitePay(12, { userId: 7, refId: id(2) })],
+  });
+  await s.repo.ensureUser({ id: 7, name: 'U7', username: null, source: null });
+  const r = await s.admin('POST', `/admin/payments/${id(10)}/assign`, { userId: 7 });
+  expect([r.status, await r.json()]).toEqual([409, { error: 'У этого человека уже есть эта покупка' }]);
+  expect(s.bot.calls).toEqual([]);
+  expect((await s.repo.getPayment(id(10)))!.userId).toBeNull();
+  // Перепривязка той же оплаты тому же человеку (ему же уже принадлежит) — не дубль самой себя.
+  const again = await s.admin('POST', `/admin/payments/${id(12)}/assign`, { userId: 7 });
+  expect([again.status, await again.json()]).toEqual([200, { delivered: true }]);
+});
+
 test('assign: ошибки — нет пользователя, неверный userId, не покупка / не оплачено, неизвестный и неверный id', async () => {
   const s = marketSetup();
   s.repo.seed({ products: [prod({ id: id(1) })], payments: [sitePay(10), sitePay(11, { kind: 'subscription' }), sitePay(12, { status: 'pending', paidAt: null })] });

@@ -186,8 +186,15 @@ export function alreadyBoughtPage(deps: Deps, code: string): Response {
   });
 }
 
-/** Куда Prodamus возвращает после оплаты: код привязки уже проверен. title — название товара, если он ещё есть. */
-export function paidPage(deps: Deps, payment: Payment, title: string | null, code: string): Response {
+/** Куда Prodamus возвращает после оплаты: код привязки уже проверен. title — название товара, если он ещё есть. stale — оплата не подтверждается слишком давно. */
+export function paidPage(deps: Deps, payment: Payment, title: string | null, code: string, stale = false): Response {
+  if (stale && payment.status === 'pending') {
+    return page(deps, {
+      title: 'Оплата не подтвердилась',
+      private: true,
+      body: html`<div class="msg"><h1>Оплата пока не подтвердилась</h1>${title && html`<p class="note">${title}</p>`}<p class="lead">Оплата пока не подтвердилась. Если деньги списались, напишите продавцу: мы проверим и пришлём файлы.</p><a class="buy" href="/terms">Контакты продавца</a><a class="alt" href="/">На главную</a></div>`,
+    });
+  }
   const paid = payment.status === 'paid';
   const lead = payment.userId !== null
     ? 'Файлы придут в чат с ботом.'

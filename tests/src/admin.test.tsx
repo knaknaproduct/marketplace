@@ -390,3 +390,14 @@ test('перепривязка: файлы не ушли — отдельный 
   go();
   expect(await screen.findByText('Пользователь ещё не запускал бота')).toBeInTheDocument();
 });
+
+test('Unclaimed: 409 «У этого человека уже есть эта покупка» показывается под формой', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  mockApi({ 'GET /api/admin/unclaimed': [], [`POST /api/admin/payments/${PAY1}/assign`]: { __status: 409, error: 'У этого человека уже есть эта покупка' } });
+  render(<Unclaimed />);
+  await screen.findByText('Все оплаты привязаны');
+  fill('ID платежа', PAY1);
+  fill('Telegram id', '8');
+  fireEvent.submit(screen.getByLabelText('ID платежа').closest('form')!);
+  expect(await screen.findByRole('alert')).toHaveTextContent('У этого человека уже есть эта покупка');
+});

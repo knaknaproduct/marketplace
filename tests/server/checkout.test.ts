@@ -282,6 +282,24 @@ async function pending(s: Awaited<ReturnType<typeof shop>>, u?: string) {
   return { pay, code: await claimCode('ls', pay.id) };
 }
 
+const STALE_TEXT = 'Оплата пока не подтвердилась. Если деньги списались, напишите продавцу: мы проверим и пришлём файлы.';
+
+test('/paid: платёж pending дольше 30 минут — без обновления, текст про проверку и ссылка на /terms; ровно 30 минут ещё ждём', async () => {
+  const s = await shop();
+  const { code } = await pending(s);
+  s.clock.t = NOW + 30 * 60; // граница: ещё ждём
+  const edge = await (await s.get(`/paid?c=${code}`)).text();
+  expect(plain(edge)).toContain('Ждём подтверждения');
+  expect(edge).toContain('<meta http-equiv="refresh" content="5">');
+  expect(plain(edge)).not.toContain(STALE_TEXT);
+  s.clock.t = NOW + 30 * 60 + 1;
+  const late = await (await s.get(`/paid?c=${code}`)).text();
+  expect(plain(late)).toContain(STALE_TEXT);
+  expect(late).not.toContain('http-equiv="refresh"');
+  expect(late).toContain('href="/terms"');
+  expect(plain(late)).not.toContain('меньше минуты');
+});
+
 test('/paid до оплаты: «Ждём подтверждения», кнопка бота, refresh 5; после оплаты «Оплата прошла» без refresh', async () => {
   const s = await shop();
   const { pay, code } = await pending(s);

@@ -320,6 +320,9 @@ async function assignPayment(deps: Deps, id: string, b: Record<string, unknown>)
   if (!payment) throw notFound();
   if (payment.kind !== 'purchase' || payment.status !== 'paid') throw bad('Можно привязать только оплаченную покупку');
   if (!(await deps.repo.getUser(userId))) throw bad('Пользователь ещё не запускал бота');
+  // Та же покупка у человека уже есть (другой оплатой): повторная выдача отправила бы файлы второй раз без предупреждения.
+  const owned = (await deps.repo.listPurchases(userId)).some((x) => x.refId === payment.refId && x.id !== payment.id);
+  if (owned) throw new HttpError(409, 'У этого человека уже есть эта покупка');
   const next = await deps.repo.reassignPayment(id, userId);
   if (!next) throw notFound();
   return json(200, { delivered: (await deliverAndAlert(deps, next)) === 'delivered' });

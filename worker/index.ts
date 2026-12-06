@@ -41,7 +41,7 @@ export interface Env {
   SELLER_INFO?: string;
 }
 
-type Handler = (req: Request) => Promise<Response>;
+type Handler = (req: Request, waitUntil?: (p: Promise<unknown>) => void) => Promise<Response>;
 type SiteHandler = (req: Request, waitUntil?: (p: Promise<unknown>) => void) => Promise<Response>;
 
 let cached: { deps: Deps | null; handler: Handler; site: SiteHandler } | undefined;
@@ -96,8 +96,9 @@ function getApp(env: Env) {
 export default {
   async fetch(req: Request, env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(req.url);
-    if (url.pathname.startsWith('/api/')) return getApp(env).handler(req);
-    if (isSiteHost(url, siteUrlOf(env))) return getApp(env).site(req, ctx && ((p) => ctx.waitUntil(p)));
+    const waitUntil = ctx && ((p: Promise<unknown>) => ctx.waitUntil(p)); // на запрос, не в кэше deps
+    if (url.pathname.startsWith('/api/')) return getApp(env).handler(req, waitUntil);
+    if (isSiteHost(url, siteUrlOf(env))) return getApp(env).site(req, waitUntil);
     return (await env.ASSETS.fetch(req as never)) as unknown as Response;
   },
   async scheduled(_event: unknown, env: Env): Promise<void> {

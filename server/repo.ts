@@ -124,6 +124,8 @@ export interface Repo {
   /** Новый платёж (обычно pending). */
   createPayment(p: Payment): Promise<void>;
   getPayment(id: string): Promise<Payment | null>;
+  /** Когда создан платёж (секунды, created_at); null — платежа нет. Нужен, чтобы отличить «ещё ждём» от «зависла». */
+  getPaymentCreatedAt(id: string): Promise<number | null>;
   /** Атомарно pending → paid (prodamus_id, paid_at, отпечаток почты, если есть); null, если платежа нет или он уже не pending. */
   markPaid(id: string, prodamusId: string, now: number, emailHash?: string | null): Promise<Payment | null>;
   /** Атомарно: user_id ставится, только если он null. null — платежа нет. */

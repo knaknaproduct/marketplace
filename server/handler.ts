@@ -8,6 +8,7 @@ import { me, purchases, resend, sourceOf } from './routes/me';
 import { payWebhook, botWebhook } from './routes/webhooks';
 import { adminRoute } from './routes/admin';
 import { cronEndpoint } from './routes/cron';
+import type { WaitUntil } from './payments';
 
 /** Пути, не требующие x-init-data. */
 const PUBLIC = [/^health$/, /^img\/.+/, /^pay\/webhook$/, /^bot\/webhook$/, /^cron$/];
@@ -29,14 +30,15 @@ async function authenticate(req: Request, deps: Deps): Promise<Ctx> {
   return { user, isAdmin: deps.adminIds.includes(tg.id), now, startParam: tg.startParam };
 }
 
-export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
-  return async (req) => {
+/** waitUntil — на запрос, не в deps: Worker даёт свой для каждого запроса. */
+export function makeHandler(deps: Deps): (req: Request, waitUntil?: WaitUntil) => Promise<Response> {
+  return async (req, waitUntil) => {
     try {
       const route = routeOf(req);
       const path = route.join('/');
       if (req.method === 'GET' && path === 'health') return json(200, { ok: true, repo: deps.repoKind ?? 'memory' });
       if (req.method === 'GET' && route[0] === 'img') return await serveImage(deps, route.slice(1).join('/'));
-      if (path === 'pay/webhook') return await payWebhook(req, deps);
+      if (path === 'pay/webhook') return await payWebhook(req, deps, waitUntil);
       if (path === 'bot/webhook') return await botWebhook(req, deps);
       if (path === 'cron') return await cronEndpoint(req, deps);
       if (PUBLIC.some((re) => re.test(path))) throw new HttpError(404, 'Не найдено');

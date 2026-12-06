@@ -11,6 +11,24 @@ import { serviceHandler } from './services';
 /** Платёж с известным пользователем: обработчики вида работают только с такими. */
 export type BoundPayment = Payment & { userId: number };
 
+/** Платёж pending дольше этого (секунды) считаем зависшим: сумма не сошлась, демо-оплата проигнорирована и т.п. */
+export const PENDING_STALE_SEC = 30 * 60;
+
+/** Платёж не оплачен и создан больше PENDING_STALE_SEC назад. Нет времени создания или база не ответила — не зависший (покажем «ждём»). */
+export async function isStalePending(deps: Deps, p: Payment): Promise<boolean> {
+  if (p.status !== 'pending') return false;
+  try {
+    const at = await deps.repo.getPaymentCreatedAt(p.id);
+    return at !== null && deps.now() - at > PENDING_STALE_SEC;
+  } catch (e) {
+    console.error('isStalePending: время создания платежа не прочитано', e);
+    return false;
+  }
+}
+
+/** Отложенная работа запроса: ответ уходит сразу, работа доживает в фоне. Берётся из контекста запроса, в deps не хранится. */
+export type WaitUntil = (p: Promise<unknown>) => void;
+
 export type PaymentHandler = (deps: Deps, p: BoundPayment) => Promise<void>;
 
 /** Реестр обработчиков по виду платежа; purchase — здесь, остальные подставляют Task 9–11. */
@@ -55,6 +73,8 @@ export const handlers: Record<Payment['kind'], PaymentHandler> = {
  * pending → paid одним атомарным шагом, затем обработчик вида. Повтор вебхука → 'duplicate', обработчик не зовётся.
  * Упавший обработчик не откатывает оплату (деньги уже учтены): ошибка в лог, результат 'applied'.
  * emailHash — отпечаток почты покупателя (по нему потом находят его покупки); самой почты не храним.
+ * waitUntil — отложенная работа запроса (Worker): обработчик (выдача файлов) идёт после ответа; статус оплаты записан до него.
+ * Без waitUntil (тесты, dev) обработчик отрабатывает здесь же.
  */
 export async function applyPaid(
   deps: Deps,
@@ -62,13 +82,16 @@ export async function applyPaid(
   prodamusId: string,
   now: number,
   emailHash: string | null = null,
+  waitUntil?: WaitUntil,
 ): Promise<'applied' | 'duplicate' | 'unknown'> {
   if (!UUID.test(paymentId)) return 'unknown'; // не наш номер заказа; в uuid-колонку такое слать нельзя
   const paid = await deps.repo.markPaid(paymentId, prodamusId, now, emailHash);
   if (!paid) return (await deps.repo.getPayment(paymentId)) ? 'duplicate' : 'unknown';
   // Оплата на сайте без пользователя: обработчики ждут привязки (её делает отдельный шаг), здесь только учёт.
   if (paid.userId === null) return 'applied';
-  await runHandler(deps, { ...paid, userId: paid.userId });
+  const work = runHandler(deps, { ...paid, userId: paid.userId });
+  if (waitUntil) waitUntil(work);
+  else await work;
   return 'applied';
 }
 

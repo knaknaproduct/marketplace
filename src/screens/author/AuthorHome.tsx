@@ -12,7 +12,6 @@ import { Stats } from './Stats';
 import { Subscription } from './Subscription';
 
 const STATUS: Record<Product['status'], string> = { draft: 'Черновик', published: 'Опубликован', blocked: 'Заблокирован' };
-const money = (n: number) => `${n.toLocaleString('ru-RU')} ₽`;
 
 /** Регистрация автора: имя и ссылка для связи. */
 function BecomeAuthor({ onDone }: { onDone(): void }) {
@@ -102,7 +101,7 @@ function Cabinet({ author, view, setView }: { author: AuthorProfile; view?: Auth
         <div className="list">
           {list.map((p) => (
             <button key={p.id} className="li" onClick={() => setView({ edit: p.id })}>
-              <span className="x"><b>{p.title}</b><span className="sub">{STATUS[p.status]} · {money(p.price)}</span></span>
+              <span className="x"><b>{p.title}</b><span className="sub">{STATUS[p.status]}</span></span>
               <span className="chev" aria-hidden="true">›</span>
             </button>
           ))}
